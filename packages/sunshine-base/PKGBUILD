@@ -1,7 +1,7 @@
 # Maintainer: tak0dan
 pkgname=sunshine-base
 pkgver=0.9
-pkgrel=2
+pkgrel=3
 pkgdesc="Sunshine OS tools, hooks, identity, store and package lists for an Arch based system"
 arch=('any')
 url="https://github.com/tak0dan/SunshineOS"

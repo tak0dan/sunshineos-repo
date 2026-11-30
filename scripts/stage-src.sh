@@ -37,7 +37,9 @@ mkdir -p "$B/usr/share/sunshine/package-lists"; cp "$HERE"/package-list/*.txt "$
 install -m755 "$HERE"/overlay/usr/bin/sunshine-converge "$HERE"/overlay/usr/bin/sunshine-payload-apply "$B/usr/bin/"
 # the live-only pieces of the hook directory: none today; the rest refers to /usr/local/bin/sunshine-*
 grep -rlI '/usr/local/lib/sunshine/' "$B" 2>/dev/null | xargs -r sed -i 's#/usr/local/lib/sunshine/#/usr/lib/sunshine/#g'
-grep -rlI '/usr/local/bin/sunshine-' "$B" 2>/dev/null | xargs -r sed -i 's#/usr/local/bin/sunshine-#/usr/bin/sunshine-#g'
+grep -rlI '/usr/local/bin/sunshine-' "$B" 2>/dev/null | grep -v '/usr/share/sunshine/sessions/' | xargs -r sed -i 's#/usr/local/bin/sunshine-#/usr/bin/sunshine-#g'
+# the Hyprland session wrapper comes with the payload under /usr/local: a rewritten path would drop Hyprland from the login screen
+if grep -rqI '/usr/bin/sunshine-hyprland-session' "$B"; then echo "sunshine-base: a reference to the Hyprland session wrapper was rewritten" >&2; grep -rlI '/usr/bin/sunshine-hyprland-session' "$B" >&2; exit 1; fi
 # every pacman hook, systemd unit and menu entry in the package must run a Sunshine program that is in the package too: a tool that is
 # missing from the list above leaves a hook that fails on every update ("call to execv failed") and is only noticed on installed systems
 missing=$(grep -rhoE '^(Exec|ExecStart|ExecStartPre|ExecStartPost|ExecStop)[[:space:]]*=[[:space:]]*[-@!+:]*/usr/(bin|lib)/sunshine[^[:space:]]*' \
