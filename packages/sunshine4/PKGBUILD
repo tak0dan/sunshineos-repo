@@ -1,6 +1,6 @@
 # Maintainer: tak0dan
 pkgname=sunshine4
-pkgver=1.0.1
+pkgver=1.0.2
 pkgrel=1
 pkgdesc="Addons for end-4's dotfiles; the Sunshine Desktop addon turns Hyprland into a desktop with a grid, widgets and a taskbar"
 arch=('any')
