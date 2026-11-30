@@ -1,6 +1,6 @@
 # Maintainer: tak0dan
 pkgname=sunshine-handoff
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=1
 pkgdesc="Hands Sunshine components over to mainstream pacman/AUR packages, and back, so updates never overwrite them"
 arch=('any')
