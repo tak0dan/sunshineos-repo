@@ -1,0 +1,20 @@
+# Maintainer: tak0dan
+pkgname=sunshine-pacman-guard
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Safety checks around every pacman transaction: snapshot-boot guard, dependency and config report, safe GRUB EFI refresh"
+arch=('any')
+url="https://github.com/tak0dan/sunshine-pacman-guard"
+license=('GPL-3.0-or-later')
+depends=('bash' 'pacman' 'pacman-contrib')
+optdepends=('grub: EFI image refresh' 'mokutil: detects Secure Boot')
+makedepends=('git')
+source=("$pkgname::git+$url.git#tag=v$pkgver")
+sha256sums=('SKIP')
+check() { "$srcdir/$pkgname/tests/run.sh"; }
+package() {
+  cd "$srcdir/$pkgname"
+  install -Dm755 bin/sunshine-pacman-guard "$pkgdir/usr/bin/sunshine-pacman-guard"
+  install -Dm644 -t "$pkgdir/usr/share/libalpm/hooks" hooks/*.hook
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

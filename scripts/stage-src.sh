@@ -14,8 +14,8 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 
 # ---- sunshine-base
 B=$T/base; mkdir -p "$B/usr/bin" "$B/usr/share" "$B/usr/lib/systemd/user" "$B/etc/grub.d"
-for s in doctor identity info update-notifier update-run toolbox welcome pet pods term prompt session session-notice set-shell \
-         snapshot snapshots-setup cleanup boot-repair fix-pacman fastfetch-patch hyprland-install plasma-setup nixos-grub crypt-setup repo apps webapp topbar update-check rescue kernel performance gaming drivers desktops toolsync migrate pacnew reset-plasma fix support backup state-hook health-scan game-run secureboot diagnose restore-visuals theme-wallpapers windfall-default; do
+for s in doctor identity info update-notifier update-run welcome pet pods term prompt session session-notice set-shell \
+         cleanup boot-repair fix-pacman fastfetch-patch hyprland-install plasma-setup nixos-grub crypt-setup repo apps webapp topbar update-check rescue kernel performance gaming drivers desktops toolsync migrate pacnew reset-plasma fix support backup state-hook health-scan game-run secureboot diagnose restore-visuals theme-wallpapers windfall-default; do
   [ -f "$A/usr/local/bin/sunshine-$s" ] && install -m755 "$A/usr/local/bin/sunshine-$s" "$B/usr/bin/sunshine-$s" || echo "note: sunshine-$s not in the checkout"
 done
 cp -a "$A"/usr/bin/sunshine-store* "$B/usr/bin/"
@@ -24,11 +24,11 @@ cp -a "$A"/usr/lib/systemd/user/sunshine-store-indexer.* "$B/usr/lib/systemd/use
 mkdir -p "$B/usr/lib/systemd/system" "$B/etc/sunshine"; cp -a "$A"/usr/lib/systemd/system/sunshine-*.service "$A"/usr/lib/systemd/system/sunshine-*.timer "$B/usr/lib/systemd/system/" 2>/dev/null; cp -a "$A"/etc/sunshine/snapshots.conf "$B/etc/sunshine/"
 cp -a "$A"/etc/systemd/user/sunshine-update-notifier.* "$B/usr/lib/systemd/user/"
 cp -a "$A"/usr/lib/systemd/user/sunshine-diagnose.* "$B/usr/lib/systemd/user/" 2>/dev/null || true
-mkdir -p "$B/usr/lib/sunshine" "$B/usr/share/plasma/plasmoids"; cp -a "$A/usr/local/lib/sunshine/ui.sh" "$B/usr/lib/sunshine/"; cp -a "$A"/usr/share/plasma/plasmoids/com.sunshineos.* "$B/usr/share/plasma/plasmoids/" 2>/dev/null || true
+mkdir -p "$B/usr/lib/sunshine"; cp -a "$A/usr/local/lib/sunshine/ui.sh" "$B/usr/lib/sunshine/"   # the Plasma theme and widgets are the sunshine-plasma-theme package
 cp -a "$A/etc/sunshine/tools.conf" "$A/etc/sunshine/repos.conf" "$B/etc/sunshine/" 2>/dev/null || true
-mkdir -p "$B/usr/share/pacman/keyrings"; cp -a "$A"/usr/share/pacman/keyrings/sunshine.* "$B/usr/share/pacman/keyrings/"
+mkdir -p "$B/usr/share/pacman/keyrings"; cp -a "$A"/usr/share/pacman/keyrings/sunshine* "$B/usr/share/pacman/keyrings/"
 install -m755 "$A/etc/grub.d/42_nixos" "$B/etc/grub.d/42_nixos"
-for d in libalpm aurorae color-schemes icons pixmaps plasma sddm sunshine-store wallpapers; do cp -a "$A/usr/share/$d" "$B/usr/share/"; done
+for d in libalpm aurorae color-schemes icons pixmaps plasma sddm sunshine-store wallpapers; do [ -d "$A/usr/share/$d" ] && cp -a "$A/usr/share/$d" "$B/usr/share/"; done
 mkdir -p "$B/usr/share/applications" "$B/usr/share/grub"
 cp -a "$A"/usr/share/applications/sunshine-*.desktop "$B/usr/share/applications/"; rm -f "$B/usr/share/applications/sunshine-install.desktop" "$B/usr/share/applications/sunshine-update.desktop"
 cp -a "$A/usr/share/grub/themes" "$B/usr/share/grub/"
