@@ -30,6 +30,10 @@ pacman (the same idea as `garuda-health --fix`).
 Rules: it never removes your packages or your files; it does not touch the bootloader or partitions unless
 `--convert` is given; each pass prints what it changed, and a pass that changes nothing means "done".
 
+With `--convert` it also selects the Sunshine SDDM login theme in `/etc/sddm.conf.d/zz-sunshine-theme.conf`. That drop-in
+sets only `[Theme] Current=sunshine`; autologin, session choices and other keys stay where they are. A different theme that was
+chosen before is backed up as `<file>.pre-sunshine`. To put the old login screen back: `sudo sunshine-sddm-theme undo`.
+
 ## Layout (planned)
 
 ```

@@ -2,22 +2,40 @@
 # Turns an Arch Linux system into Sunshine OS, one verified step at a time. Every step first checks whether it is already true and
 # only then fixes it, so running it again (or in a loop) is always safe and finishes when nothing is left to do.
 #   sunshine-converge                 pacman health, the [sunshine] repository, the Sunshine packages and the Hyprland payload
-#   sunshine-converge --convert       also: identity (os-release...), services, display manager, GRUB menu entry for NixOS
+#   sunshine-converge --convert       also: identity (os-release...), services, display manager, the SDDM login theme, GRUB menu entry for NixOS
 #   sunshine-converge --loop          repeat until nothing changes any more (stops early when a pass makes no progress)
 #   sunshine-converge --dry-run       only say what would be done
-#   options: --no-hyprland  --repo-url URL  --force-derivative
+#   sunshine-converge --theme-only    only select the Sunshine SDDM login theme (no pacman; --root DIR for a fake root in tests)
+#   options: --no-hyprland  --repo-url URL  --force-derivative  --root DIR
 # Exit status: 0 everything is as it should be, 1 something was changed (run again, or use --loop), 2 something needs you.
 # It never removes packages or files of yours; files it replaces are kept as *.pre-sunshine.
 set -uo pipefail
 REPO_URL=${SUNSHINE_REPO_URL:-https://github.com/tak0dan/sunshineos-repo/releases/download/repo}
 ORIG=("$@")
-DRY=0; LOOP=0; CONVERT=0; HYPR=1; FORCE=0
+DRY=0; LOOP=0; CONVERT=0; HYPR=1; FORCE=0; THEME_ONLY=0
+ROOT=${SUNSHINE_CONVERGE_ROOT:-}
 while [ $# -gt 0 ]; do case "$1" in
   --dry-run) DRY=1;; --loop) LOOP=1;; --convert) CONVERT=1;; --no-hyprland) HYPR=0;; --force-derivative) FORCE=1;;
+  --theme-only) THEME_ONLY=1;;
   --repo-url) REPO_URL=${2:?}; shift;;
+  --root) ROOT=${2:?}; shift;;
   -h|--help) sed -n 2,11p "$0"; exit 0;;
   *) echo "unknown option: $1" >&2; exit 2;; esac; shift; done
-[ "$(id -u)" -eq 0 ] || exec sudo -E "$0" "${ORIG[@]}"
+ROOT=${ROOT%/}
+# The theme helper ships in sunshine-base; a checkout next to this script is enough for --theme-only and tests.
+theme_tool() {
+  local t=${SUNSHINE_SDDM_THEME:-/usr/bin/sunshine-sddm-theme}
+  [ -x "$t" ] || t="$(dirname "$0")/sunshine-sddm-theme"
+  [ -x "$t" ] && echo "$t"
+}
+# A real root needs root; a fake root (--root, tests) does not.
+[ -n "$ROOT" ] || [ "$(id -u)" -eq 0 ] || exec sudo -E "$0" "${ORIG[@]}"
+if [ "$THEME_ONLY" = 1 ]; then
+  tool=$(theme_tool)
+  [ -n "$tool" ] || { echo "sunshine-sddm-theme is missing (install sunshine-base)" >&2; exit 2; }
+  args=(--root "$ROOT"); [ "$DRY" = 1 ] && args+=(--dry-run)
+  exec "$tool" "${args[@]}" apply
+fi
 Y=$'\e[38;5;220m'; G=$'\e[32m'; R=$'\e[31m'; D=$'\e[2m'; N=$'\e[0m'
 STATE=/var/lib/sunshine; mkdir -p "$STATE" 2>/dev/null
 changed=0; problems=0
@@ -109,7 +127,7 @@ if [ "$HYPR" = 1 ]; then
 fi
 
 if [ "$CONVERT" = 1 ]; then
-  log "5. System identity, services, boot menu (--convert)"
+  log "5. System identity and services (--convert)"
   if /usr/bin/sunshine-identity check --quiet 2>/dev/null; then ok "identity is Sunshine OS"
   else act "apply the Sunshine identity" && { cp -an /usr/lib/os-release /usr/lib/os-release.pre-sunshine 2>/dev/null; /usr/bin/sunshine-identity apply --quiet && did "identity applied"; }; fi
   if [ -d /run/systemd/system ]; then
@@ -123,6 +141,15 @@ if [ "$CONVERT" = 1 ]; then
       *) need "another display manager is enabled ($(basename "$dm")); switch with: sudo systemctl enable --force sddm.service";; esac
     systemctl --global is-enabled sunshine-update-notifier.timer >/dev/null 2>&1 || { act "enable the update notifier" && { systemctl --global enable sunshine-update-notifier.timer >/dev/null 2>&1; did "update notifier enabled"; }; }
   else ok "no systemd running (container?): services skipped"; fi
+  log "6. Sunshine login theme (--convert)"
+  theme=$(theme_tool)
+  if [ -z "$theme" ]; then need "sunshine-sddm-theme is missing (update sunshine-base)"
+  elif "$theme" --root "$ROOT" check >/dev/null 2>&1; then ok "Sunshine SDDM login theme selected"
+  else act "select the Sunshine SDDM login theme (other login settings stay)" && {
+    if out=$("$theme" --root "$ROOT" apply 2>&1); then
+      did "Sunshine SDDM login theme selected"; printf '%s\n' "$out" | sed -n '/^undo:/p' | sed 's/^/    /'
+    else need "login theme: $out"; fi; }; fi
+  log "7. Boot menu (--convert)"
   if [ -f /boot/grub/grub.cfg ] && command -v grub-mkconfig >/dev/null; then
     if /etc/grub.d/42_nixos 2>/dev/null | grep -q menuentry && ! grep -q 'NixOS (auto-detected' /boot/grub/grub.cfg; then
       act "add NixOS to the GRUB menu" && { /usr/bin/sunshine-nixos-grub && did "GRUB menu regenerated with NixOS"; }; else ok "GRUB menu needs nothing"; fi
