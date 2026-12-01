@@ -1,6 +1,6 @@
 # Maintainer: tak0dan
 pkgname=sunshine-upgrade
-pkgver=1.0.0
+pkgver=1.1.0
 pkgrel=1
 pkgdesc="Upgrade an installed Sunshine OS in place from the live system, keeping /home, chosen packages and users"
 arch=('any')
