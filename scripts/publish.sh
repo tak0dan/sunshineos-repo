@@ -1,21 +1,32 @@
 #!/usr/bin/env bash
-# Uploads out/repo/ to the `repo` release of this repository (the pacman Server URL points at it). Replaces the old files, because the
-# database must always match the package files that are there.     usage: scripts/publish.sh
+# Uploads a signed repository (the directory scripts/release-channels.sh wrote) to the release that channels.conf names.
+# usage: scripts/publish.sh ASSETS_DIR       Files are replaced one by one, the database last; leftovers are removed after.
 set -euo pipefail
-cd "$(dirname "$0")/.."
-REPO=${GH_REPO:-tak0dan/sunshineos-repo}; TAG=repo
-[ -f out/repo/sunshine.db.tar.gz ] || { echo "run scripts/build-repo.sh first"; exit 1; }
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-cp out/repo/*.pkg.tar.zst out/repo/*.pkg.tar.zst.sig "$T/"
-cp out/repo/sunshine.db.tar.gz.sig "$T/sunshine.db.tar.gz.sig"; cp out/repo/sunshine.db.tar.gz.sig "$T/sunshine.db.sig"; cp out/repo/sunshine.files.tar.gz.sig "$T/sunshine.files.tar.gz.sig" 2>/dev/null; cp out/repo/sunshine.files.tar.gz.sig "$T/sunshine.files.sig" 2>/dev/null
-cp "$HOME/sunshineos-build/signing/sunshine.gpg" "$T/sunshine.gpg"; cp "$HOME/sunshineos-build/signing/sunshine-trusted" "$T/sunshine-trusted"
-# GitHub release assets cannot be symlinks: pacman asks for sunshine.db / sunshine.files, so they are real copies
-cp out/repo/sunshine.db.tar.gz "$T/sunshine.db"; cp out/repo/sunshine.db.tar.gz "$T/sunshine.db.tar.gz"
-cp out/repo/sunshine.files.tar.gz "$T/sunshine.files"; cp out/repo/sunshine.files.tar.gz "$T/sunshine.files.tar.gz"
-if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-  gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' | while read -r a; do gh release delete-asset "$TAG" "$a" --repo "$REPO" -y; done
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/channel-env.sh"
+dir=${1:?usage: publish.sh ASSETS_DIR}
+release_of "$(channel SUNSHINE_REPO_URL)"
+[ -f "$dir/sunshine.db" ] && [ -f "$dir/sunshine.db.sig" ] && [ -f "$dir/sunshine.gpg" ] || die "$dir is not a signed repository (run scripts/release-channels.sh)"
+good=0; for key in $(pinned_keys); do check_sig "$dir/sunshine.gpg" "$key" "$dir/sunshine.db" "$dir/sunshine.db.sig" && good=1; done
+[ $good = 1 ] || die "the database in $dir is not signed by a pinned key"
+if gh release view "$REL_TAG" --repo "$REL_REPO" >/dev/null 2>&1; then
+  old=$(gh release view "$REL_TAG" --repo "$REL_REPO" --json assets --jq '.assets[].name')
+  # dropping a published key statement would hide rotations from systems installed later
+  if grep -qx sunshine-keys.json <<<"$old" && [ ! -f "$dir/sunshine-keys.json" ]; then die "the release has a key statement, $dir has none: use --statement-dir"; fi
 else
-  gh release create "$TAG" --repo "$REPO" --title "pacman repository" --notes "The [sunshine] pacman repository (see the README). Files here are replaced on every publish." --latest=false
+  old=
+  gh release create "$REL_TAG" --repo "$REL_REPO" --title "pacman repository ($REL_TAG)" \
+    --notes "The [sunshine] pacman repository (see the README). Files here are replaced on every publish." --latest=false
 fi
-gh release upload "$TAG" "$T"/* --repo "$REPO" --clobber
-echo "published: https://github.com/$REPO/releases/tag/$TAG"
+upload() { [ $# = 0 ] || gh release upload "$REL_TAG" "$@" --repo "$REL_REPO" --clobber; }
+shopt -s nullglob
+upload "$dir"/*.pkg.tar.zst "$dir"/*.pkg.tar.zst.sig
+upload "$dir"/sunshine-keys-*.json "$dir"/sunshine-keys-*.json.sig "$dir"/sunshine.gpg "$dir"/sunshine-trusted
+upload "$dir"/sunshine.files "$dir"/sunshine.files.sig "$dir"/sunshine.files.tar.gz "$dir"/sunshine.files.tar.gz.sig
+upload "$dir"/sunshine.db.tar.gz "$dir"/sunshine.db.tar.gz.sig
+upload "$dir"/sunshine.db.sig "$dir"/sunshine.db
+[ -f "$dir/sunshine-keys.json" ] && upload "$dir/sunshine-keys.json.sig" "$dir/sunshine-keys.json"
+while read -r a; do
+  [ -z "$a" ] || [ -e "$dir/$a" ] || gh release delete-asset "$REL_TAG" "$a" --repo "$REL_REPO" -y
+done <<<"$old"
+echo "published: https://github.com/$REL_REPO/releases/tag/$REL_TAG"

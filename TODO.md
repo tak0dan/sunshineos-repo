@@ -6,7 +6,7 @@ Known: the doctor still has its own checks; `sunshine-converge` is the converger
 Order matters: each stage works on its own and is tested in a throwaway Arch container / VM before the next.
 
 ## 0. Decisions still open
-- [ ] **Signing.** Start unsigned (`SigLevel = Optional TrustAll`), then create a repo key, publish it, and switch to `Required`.
+- [x] **Signing.** Packages and database are signed; keys, pins and channel addresses are the `sunshine-keyring` package, rotation is `repo-keys`.
       Until then the repo must not be advertised as safe for machines that matter.
 - [ ] **Hosting limits.** GitHub release assets are limited to 2 GiB per file and the repo as a whole is not meant as a CDN.
       Check the total size of the package set; large packages (quickshell, ...) may need a second mirror.
