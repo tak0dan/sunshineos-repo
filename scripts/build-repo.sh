@@ -18,7 +18,7 @@ docker run --rm --network host -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -v 
   if [ -d /packages/sunshine-update ] && ! command -v cargo >/dev/null 2>&1; then
     pacman -Syu --noconfirm --needed rust >/dev/null
   fi
-  pacman -S --needed --noconfirm python-pillow >/dev/null   # the plasma theme package runs its own tests while building
+  pacman -S --needed --noconfirm python-pillow gtk4 libadwaita >/dev/null   # the theme package tests need Pillow; windfall compiles against GTK4
   for d in /packages/*/; do
     p=$(basename "$d"); [ -f "$d/PKGBUILD" ] || continue
     sudo -H -u builder bash -c "rm -rf /build/$p && cp -r /packages/$p /build/$p && cd /build/$p && makepkg -df --noconfirm >/tmp/build-$p.log 2>&1" \
