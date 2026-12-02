@@ -68,7 +68,7 @@ Order matters: each stage works on its own and is tested in a throwaway Arch con
 - [ ] VM: real Arch install (UEFI and BIOS) -> `--convert` -> reboot -> Plasma/Hyprland session starts (use `test/smoke.sh`).
 - [ ] Upgrade: an old converged image + new repo state -> `sunshine-update` -> everything still boots and passes the smoke test.
 - [x] Idempotence: running the doctor on a finished system changes nothing and exits 0.
-- [x] Derivatives: Garuda/EndeavourOS/Manjaro and any other source with corroborating `ID_LIKE=arch` are classified from observed lineage instead of a name allowlist (conditional), and SteamOS/Steam Deck are refused because their root is image-managed. Shipped in `sunshine-evolution` 1.1.1 (`development` branch, commit `47fd883`, tag `v1.1.1`; packaged on `Development_Anesthesia` in `f0b1727`).
+- [x] Derivatives: Garuda/EndeavourOS/Manjaro and any other source with corroborating `ID_LIKE=arch` are classified from observed lineage instead of a name allowlist (conditional), and SteamOS/Steam Deck are refused because their root is image-managed. Shipped in `sunshine-evolution` 1.1.1 (`development` branch, commit `47fd883`, tag `v1.1.1`; packaged on `Development_Anesthesia` in `5bb4473`).
 - [ ] Derivatives: reconcile their repository configuration explicitly (their repos can conflict with ours) before the first full upgrade.
 
 ## 5. Docs
