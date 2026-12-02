@@ -46,6 +46,8 @@ for pair in usr/share/repo-keys/sunshine.pins:pins/sunshine.pins usr/share/sunsh
   bsdtar -xOf "$keyring" "${pair%%:*}" | cmp -s - "$SUNSHINE_KEYRING_SRC/${pair##*:}" || die "$(basename "$keyring"): ${pair%%:*} differs from the checkout: rebuild it"
 done
 
+"$here/check-overlap.py" "$work"/*.pkg.tar.zst || die "packages own the same files: pacman would refuse to install them together"
+
 "$here/sign-repo.sh" "$keydir" "$work"
 
 # --- flat release assets (pacman asks for sunshine.db and sunshine.files; release assets cannot be links)
