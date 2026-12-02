@@ -1,9 +1,12 @@
 """Source compatibility profiles for Arch → Sunshine transformation.
 
-The five-year guarantee applies to *supported* source states, not to arbitrary
-Linux installations.  This module classifies an :class:`ObservedState` into a
-source profile and produces precise blockers for unsupported arrangements
-instead of attempting a risky forced conversion.
+The migration horizon starts at the 2015 Arch recovery epoch and advances to
+the current SunshineOS target. It applies to source states that pass observed
+capability and release qualification; an ISO's publication date or Arch-family
+branding alone cannot guarantee a safe in-place conversion. This module
+classifies an :class:`ObservedState` into a source profile and produces precise
+blockers for unsupported arrangements instead of attempting a risky forced
+conversion.
 
 Profiles (see TODO/TODO_Migration.md §14):
 
@@ -75,6 +78,25 @@ def _status(state: ObservedState, key: str) -> Optional[Status]:
     return getattr(obs, "status", None) if obs is not None else None
 
 
+def _os_release_value(state: ObservedState, key: str) -> str:
+    """Read a field retained in os-release observation evidence.
+
+    The original os-release values are recorded as ``KEY=value`` evidence by
+    discovery. Requiring that provenance avoids trusting the marketing ID
+    alone when classifying derivative distributions.
+    """
+    observation = _observation(state, "system.os-release")
+    # Evidence from a failed/absent probe is diagnostic only.  It must not
+    # authorize a derivative source profile, even if a stale value is present.
+    if _status(state, "system.os-release") is not Status.CONFIGURED:
+        return ""
+    prefix = f"{key}="
+    for item in getattr(observation, "evidence", ()):
+        if isinstance(item, str) and item.startswith(prefix):
+            return item[len(prefix):].strip().strip("\"'").lower()
+    return ""
+
+
 def classify_source(state: ObservedState) -> CompatibilityReport:
     """Classify *state* into a source compatibility profile.
 
@@ -97,10 +119,34 @@ def classify_source(state: ObservedState) -> CompatibilityReport:
     evidence.append(f"package_manager={package_manager}")
 
     # --- hard foundation blockers ---------------------------------------- #
-    if distribution not in ARCH_DISTRIBUTIONS:
+    id_like = _os_release_value(state, "ID_LIKE").split()
+    arch_lineage = distribution in ARCH_DISTRIBUTIONS or "arch" in id_like
+    if not arch_lineage:
         blockers.append(
             f"unsupported distribution '{state.distribution}'; Sunshine "
             "transforms Arch-based systems only"
+        )
+    elif distribution not in {"arch", "archlinux", "sunshine", "sunshineos"}:
+        # Derivative names change over time and are not a compatibility contract.
+        # Treat any corroborated Arch lineage alike, then qualify its *observed*
+        # package database, init, bootloader and storage below. This admits new
+        # derivatives without assuming that their packages or configuration are
+        # safe to replace.
+        if "arch" not in id_like:
+            blockers.append(
+                f"{distribution} source lacks corroborating ID_LIKE=arch evidence; "
+                "distribution lineage is unknown"
+            )
+        else:
+            warnings.append(
+                f"{distribution} is an Arch derivative; source is conditional and "
+                "requires the observed pacman, systemd, boot, repository, and package state"
+            )
+            evidence.append("os-release ID_LIKE includes arch")
+
+    if distribution in {"steamos", "steamdeck"}:
+        blockers.append(
+            "SteamOS uses an image-managed system root; direct pacman conversion is unsupported"
         )
     if architecture not in SUPPORTED_ARCHITECTURES:
         blockers.append(
