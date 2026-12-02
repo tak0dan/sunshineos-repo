@@ -1,6 +1,6 @@
 # Maintainer: tak0dan
 pkgname=sunshine-plasma-theme
-pkgver=4.0.1
+pkgver=4.0.2
 pkgrel=1
 pkgdesc="Sunshine Plasma 6 Global Theme, widgets, decoration, menu icon and wallpaper"
 arch=('any')
