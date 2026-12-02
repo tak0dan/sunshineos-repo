@@ -12,6 +12,11 @@ SigLevel = PackageRequired DatabaseOptional
 Server = https://github.com/tak0dan/sunshineos-repo/releases/download/repo-2026
 ```
 
+The release can be older than the recipes in this branch: a recipe change reaches users only with the next publish.
+`windfall` and `librepods` are optional and not on the Sunshine OS ISO; install them from this repository.
+`bootstrap.sh` downloads `sunshine-converge` from the `main` branch, so the one-liner follows the 2026 channel only when
+`main` carries these sources.
+
 The release `repo` belongs to systems installed with the earlier key. It stays as it is; those systems move over
 through one transition update published there (`scripts/publish-transition.sh`, on the machine with the old key).
 
@@ -51,12 +56,14 @@ With `--convert` it also selects the Sunshine SDDM login theme in `/etc/sddm.con
 sets only `[Theme] Current=sunshine`; autologin, session choices and other keys stay where they are. A different theme that was
 chosen before is backed up as `<file>.pre-sunshine`. To put the old login screen back: `sudo sunshine-sddm-theme undo`.
 
-## Layout (planned)
+## Layout
 
 ```
 packages/      PKGBUILDs of everything that is not in the official repos (sunshine-base, sunshine-update, sunshine-store, ...)
-package-list/  the single list of packages; the ISO build and sunshine-base both read it
-scripts/       build-repo.sh (build, sign, repo-add), publish.sh (upload to the `repo` release)
+package-list/  package lists (desktop, Hyprland)
+scripts/       build-repo.sh (build), release-channels.sh (sign), publish.sh (upload), checks and release tests
+overlay/       files shipped by sunshine-base, including sunshine-converge
+tests/         tests
 TODO.md        steps and open decisions
 ```
 
@@ -65,3 +72,7 @@ Evolution Engine; `sunshine-base` keeps the update helpers/notifier but no longe
 entry point.
 
 See [TODO.md](TODO.md).
+
+## Licence
+
+Code: GPL-3.0-or-later, see [LICENSE](LICENSE). Third-party packages keep their own licences.
