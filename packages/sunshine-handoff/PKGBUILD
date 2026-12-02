@@ -1,6 +1,6 @@
 # Maintainer: tak0dan
 pkgname=sunshine-handoff
-pkgver=0.3.0
+pkgver=0.4.0
 pkgrel=1
 pkgdesc="Hands Sunshine components over to mainstream pacman/AUR packages, and back, so updates never overwrite them"
 arch=('any')
@@ -16,6 +16,7 @@ package() {
   cd "$srcdir/$pkgname"
   install -Dm755 bin/sunshine-handoff "$pkgdir/usr/bin/sunshine-handoff"
   install -Dm755 bin/sunshine-sources "$pkgdir/usr/bin/sunshine-sources"
+  install -Dm644 -t "$pkgdir/usr/lib/sunshine-handoff" lib/sunshine-handoff/*.py
   install -Dm644 data/package-map.toml "$pkgdir/usr/share/sunshine/package-map.toml"
   install -Dm644 -t "$pkgdir/usr/share/libalpm/hooks" hooks/*.hook
   install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
