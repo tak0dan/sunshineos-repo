@@ -2,14 +2,31 @@
 
 The pacman repository and the "convert any Arch system" plan for [Sunshine OS](https://github.com/tak0dan/SunshineOS).
 
-Packages are published as assets of a GitHub Release (`repo`), so a plain Arch machine can use them with only pacman:
+Packages are published as assets of a GitHub Release (`repo-2026`), signed with the 2026 repository key
+(`E748 DE96 A523 3ECC EA29 1583 D396 7EB8 6305 09CB`). `bootstrap.sh` trusts that key and adds the repository:
 
 ```ini
 # /etc/pacman.conf
 [sunshine]
-SigLevel = Optional TrustAll      # until packages are signed, see TODO.md
-Server = https://github.com/tak0dan/sunshineos-repo/releases/download/repo
+SigLevel = PackageRequired DatabaseOptional
+Server = https://github.com/tak0dan/sunshineos-repo/releases/download/repo-2026
 ```
+
+The release `repo` belongs to systems installed with the earlier key. It stays as it is; those systems move over
+through one transition update published there (`scripts/publish-transition.sh`, on the machine with the old key).
+
+## Releasing
+
+```sh
+scripts/build-repo.sh /path/to/SunshineOS                       # out/repo, unsigned
+scripts/release-channels.sh --key-dir KEYDIR --src /path/to/SunshineOS --out dist
+scripts/publish.sh dist/repo-2026                               # the repository
+/path/to/SunshineOS/tools/publish-tools.sh --publish dist/tools-2026
+```
+
+The release scripts read addresses, pins and public keys from a checkout of `sunshine-keyring`
+(`SUNSHINE_KEYRING_SRC`, default `../../newpkgs/sunshine-keyring`). `scripts/check-channels.sh` checks that the
+few files that must repeat those values still agree.
 
 pacman follows the release redirects, so `pacman -Sy sunshine-base` works like with any other repository.
 

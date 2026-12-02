@@ -26,7 +26,7 @@ cp -a "$A"/etc/systemd/user/sunshine-update-notifier.* "$B/usr/lib/systemd/user/
 cp -a "$A"/usr/lib/systemd/user/sunshine-diagnose.* "$B/usr/lib/systemd/user/" 2>/dev/null || true
 mkdir -p "$B/usr/lib/sunshine"; cp -a "$A/usr/local/lib/sunshine/ui.sh" "$B/usr/lib/sunshine/"   # the Plasma theme and widgets are the sunshine-plasma-theme package
 cp -a "$A/etc/sunshine/tools.conf" "$A/etc/sunshine/repos.conf" "$B/etc/sunshine/" 2>/dev/null || true
-mkdir -p "$B/usr/share/pacman/keyrings"; cp -a "$A"/usr/share/pacman/keyrings/sunshine* "$B/usr/share/pacman/keyrings/"
+# keys, pins, channel addresses and the key check are the sunshine-keyring package, never part of sunshine-base
 install -m755 "$A/etc/grub.d/42_nixos" "$B/etc/grub.d/42_nixos"
 for d in libalpm aurorae color-schemes icons pixmaps plasma sddm sunshine-store wallpapers; do [ -d "$A/usr/share/$d" ] && cp -a "$A/usr/share/$d" "$B/usr/share/"; done
 mkdir -p "$B/usr/share/applications" "$B/usr/share/grub"

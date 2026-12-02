@@ -6,7 +6,7 @@ pkgdesc="Sunshine OS tools, hooks, identity, store and package lists for an Arch
 arch=('any')
 url="https://github.com/tak0dan/SunshineOS"
 license=('MIT')
-depends=('bash' 'sudo' 'rsync' 'git' 'python' 'uni-pkg-git' 'sunshine-snapshot>=0.1.1' 'sunshine-pacman-guard' 'sunshine-preflight' 'sunshine-mirrors' 'sunshine-handoff' 'sunshine-toolbox')
+depends=('bash' 'sudo' 'rsync' 'git' 'python' 'sunshine-keyring>=2026.12.01' 'uni-pkg-git' 'sunshine-snapshot>=0.1.1' 'sunshine-pacman-guard' 'sunshine-preflight' 'sunshine-mirrors' 'sunshine-handoff' 'sunshine-toolbox')
 optdepends=('sunshine-payload: the Hyprland desktop (dots, Python venv)'
             'sunshine-update: the dedicated update command /usr/bin/sunshine-update')
 backup=('etc/sunshine/snapshots.conf')

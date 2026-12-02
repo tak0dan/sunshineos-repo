@@ -10,7 +10,10 @@
 # Exit status: 0 everything is as it should be, 1 something was changed (run again, or use --loop), 2 something needs you.
 # It never removes packages or files of yours; files it replaces are kept as *.pre-sunshine.
 set -uo pipefail
-REPO_URL=${SUNSHINE_REPO_URL:-https://github.com/tak0dan/sunshineos-repo/releases/download/repo}
+# This script runs on systems that have nothing of Sunshine yet, so it carries the address and the key fingerprint itself
+# (the same values as channels.conf and the pins of the sunshine-keyring package; scripts/check-channels.sh compares them).
+REPO_URL=${SUNSHINE_REPO_URL:-https://github.com/tak0dan/sunshineos-repo/releases/download/repo-2026}
+REPO_KEY=E748DE96A5233ECCEA291583D3967EB8630509CB
 ORIG=("$@")
 DRY=0; LOOP=0; CONVERT=0; HYPR=1; FORCE=0; THEME_ONLY=0
 ROOT=${SUNSHINE_CONVERGE_ROOT:-}
@@ -72,13 +75,32 @@ else act "write a mirrorlist" && { cp -a /etc/pacman.d/mirrorlist /etc/pacman.d/
   printf 'Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch\nServer = https://mirror.rackspace.com/archlinux/$repo/os/$arch\n' > /etc/pacman.d/mirrorlist; did "mirrorlist written"; }; fi
 
 log "2. The [sunshine] repository"
+# pacman verifies this repository from the first download on: the one pinned key is trusted before it is added
+key_trusted() { [ "$(gpg --homedir /etc/pacman.d/gnupg --no-permission-warning --lock-never --batch --with-colons --list-keys "$REPO_KEY" 2>/dev/null | awk -F: '$1=="pub"{print $2; exit}')" = f ]; }
+trust_repo_key() {
+  local t rc=1
+  t=$(mktemp -d) || return 1
+  if curl --proto '=https' --tlsv1.2 -fLsS --retry 2 --max-time 30 "$REPO_URL/sunshine.gpg" -o "$t/published.gpg" &&
+     gpg --homedir "$t" --batch --quiet --import "$t/published.gpg" 2>/dev/null &&
+     gpg --homedir "$t" --batch --output "$t/pinned.gpg" --export "$REPO_KEY" 2>/dev/null && [ -s "$t/pinned.gpg" ]; then
+    # only the pinned key goes into pacman's keyring, whatever else the download holds
+    pacman-key --add "$t/pinned.gpg" >/dev/null 2>&1 && pacman-key --lsign-key "$REPO_KEY" >/dev/null 2>&1 && key_trusted && rc=0
+  fi
+  gpgconf --homedir "$t" --kill all 2>/dev/null; rm -rf "$t"; return $rc
+}
+if key_trusted; then ok "the Sunshine signing key is trusted"
+else act "trust the Sunshine signing key $REPO_KEY" && { if trust_repo_key; then did "Sunshine signing key trusted"
+  else need "the pinned Sunshine key could not be fetched from $REPO_URL and trusted"; return; fi; }; fi
 if grep -q '^\[sunshine\]' /etc/pacman.conf; then
   cur=$(awk '/^\[sunshine\]/{f=1;next} /^\[/{f=0} f&&/^Server/{print $3;exit}' /etc/pacman.conf)
   if [ "$cur" = "$REPO_URL" ]; then ok "[sunshine] points at $cur"
   else act "point [sunshine] at $REPO_URL" && { cp -a /etc/pacman.conf /etc/pacman.conf.pre-sunshine; 
     sed -i "/^\[sunshine\]/,/^\[/{s|^Server\s*=.*|Server = $REPO_URL|}" /etc/pacman.conf; did "[sunshine] repository updated"; }; fi
 else act "add the [sunshine] repository" && { cp -a /etc/pacman.conf /etc/pacman.conf.pre-sunshine
-  printf '\n[sunshine]\nSigLevel = Optional TrustAll\nServer = %s\n' "$REPO_URL" >> /etc/pacman.conf; did "[sunshine] repository added"; }; fi
+  printf '\n[sunshine]\nSigLevel = PackageRequired DatabaseOptional\nServer = %s\n' "$REPO_URL" >> /etc/pacman.conf; did "[sunshine] repository added"; }; fi
+if grep -q '^\[sunshine\]' /etc/pacman.conf && sed -n '/^\[sunshine\]/,/^\[[^s]/p' /etc/pacman.conf | grep -qE '^SigLevel.*TrustAll'; then
+  act "require signatures from [sunshine]" && { sed -i "/^\[sunshine\]/,/^\[/{s|^SigLevel[[:space:]]*=.*|SigLevel = PackageRequired DatabaseOptional|}" /etc/pacman.conf; did "[sunshine] now requires signed packages"; }
+fi
 if [ "$DRY" = 0 ]; then
   if ! $PAC -Sy >/tmp/sunshine-converge-sy.log 2>&1; then need "cannot reach the repositories: $(grep -m1 -i 'error' /tmp/sunshine-converge-sy.log | cut -c1-120)"; return; fi
   pacman -Sl sunshine 2>/dev/null | grep -q sunshine-base || { need "the [sunshine] repository has no sunshine-base (is $REPO_URL right?)"; return; }

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the [sunshine] repository: stages the sources from a SunshineOS checkout, builds packages/* in a clean Arch container, adds the
 # AUR-built packages the ISO build already made (SunshineOS/repo), and writes the repo database. Result: out/repo/
+# Signs it too when SUNSHINE_SIGNING_HOME names the key directory (releases are signed by scripts/release-channels.sh).
 # usage: scripts/build-repo.sh /path/to/SunshineOS        (needs Docker and the sunshineos-builder image from the SunshineOS build)
 set -euo pipefail
 SRC=${1:?path to the SunshineOS checkout}
@@ -29,5 +30,5 @@ docker run --rm -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -v "$PWD/packages:
   bash /scripts/fix-pkg-modes-inside.sh /out
   cd /out && rm -f sunshine.db* sunshine.files* && repo-add -q sunshine.db.tar.gz ./*.pkg.tar.zst
   chown -R "$HOST_UID:$HOST_GID" /out'
-scripts/sign-repo.sh
+if [ -n "${SUNSHINE_SIGNING_HOME:-}" ]; then scripts/sign-repo.sh "$SUNSHINE_SIGNING_HOME" "$OUT"; else echo "unsigned (sign with scripts/release-channels.sh --key-dir DIR)"; fi
 ls -la "$OUT" | awk '{print $5, $9}' | tail -n +4

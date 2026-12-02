@@ -1,0 +1,10 @@
+# As in archlinux-keyring: only on a system whose pacman keyring exists (not while an image is being composed;
+# the live system runs pacman-key --populate at boot, which includes this keyring).
+_populate() {
+  if usr/bin/pacman-key -l >/dev/null 2>&1; then
+    usr/bin/pacman-key --populate sunshine-2026
+  fi
+}
+
+post_install() { _populate; }
+post_upgrade() { _populate; }

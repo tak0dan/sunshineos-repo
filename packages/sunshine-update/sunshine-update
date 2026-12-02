@@ -25,6 +25,16 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 [ -f "$CORE" ] || die "Evolution Engine not found at $CORE"
 
+# Before anything that changes the system: the pre-update hooks of packages (the repository key check of
+# sunshine-keyring is the first). Any failure stops the run before pacman is used.
+run_pre_update_hooks() {
+  local hook
+  for hook in "${SUNSHINE_PRE_UPDATE_DIR:-/usr/lib/sunshine/pre-update.d}"/*; do
+    [ -x "$hook" ] || continue
+    "$hook" || die "the pre-update check $(basename "$hook") failed: nothing was changed"
+  done
+}
+
 # Run the engine. When the signed Stage A material exists, the Rust bootstrap
 # verifies it and exec()s Core with a signed receipt. Until that material is
 # published (see README.md in this package) Core runs directly; it still
@@ -60,6 +70,8 @@ for a in "${args[@]}"; do
     --check|--plan|--apply|--verify|--repair|--history) mode=$a;;
   esac
 done
+
+case $mode in ''|--apply|--repair) run_pre_update_hooks ;; esac
 
 if [ -n "$mode" ]; then
   run_engine "${args[@]}"
