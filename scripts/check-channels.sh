@@ -22,7 +22,7 @@ hits=$(scan "$repo" overlay scripts packages bootstrap.sh ':!scripts/publish-tra
 $hits"
 if [ -n "$src" ]; then
   [ "$(awk '/^\[sunshine\]/{f=1;next} /^\[/{f=0} f&&/^Server/{print $3}' "$src/profile/airootfs/etc/pacman.conf")" = "$repo_url" ] || bad "profile/airootfs/etc/pacman.conf: [sunshine] Server differs from channels.conf"
-  hits=$(scan "$src" overlay profile tools test pkgs build.sh make-iso.sh)
+  hits=$(scan "$src" overlay profile tools test pkgs build.sh make-iso.sh sunshineos-wsl-build.sh)
   [ -z "$hits" ] || bad "retired key or old release still named in SunshineOS:
 $hits"
   extra=$(git -C "$src" ls-files overlay profile | grep -E '(pacman/keyrings/sunshine|sunshine/trust/|repo-keys/|sunshine/channels\.conf)')
