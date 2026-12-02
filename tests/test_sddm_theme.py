@@ -10,13 +10,14 @@ REPO = pathlib.Path(__file__).resolve().parent.parent
 CONVERGE = REPO / "overlay/usr/bin/sunshine-converge"
 HELPER = REPO / "overlay/usr/bin/sunshine-sddm-theme"
 DROPIN = pathlib.Path("etc/sddm.conf.d/zz-sunshine-theme.conf")
-EXPECTED = "[Theme]\nCurrent=sunshine\n"
+EXPECTED = "[Theme]\nCurrent=sunshine-sunrise\n"
 
 
 class ConvergeTheme(unittest.TestCase):
     def setUp(self):
         self.root = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.root)
+        self.write("usr/share/sddm/themes/sunshine-sunrise/Main.qml", "")
 
     def path(self, name):
         return self.root / name
@@ -51,7 +52,7 @@ class ConvergeTheme(unittest.TestCase):
         target = self.write(DROPIN, original)
         self.assertEqual(self.converge().returncode, 0)
         self.assertEqual(self.path(DROPIN).read_text().splitlines()[0], "[Theme]")
-        self.assertIn("Current=sunshine", self.path(DROPIN).read_text())
+        self.assertIn("Current=sunshine-sunrise", self.path(DROPIN).read_text())
         before = (self.path(DROPIN).read_text(), self.path(DROPIN).stat().st_mtime_ns)
         second = self.converge()
         self.assertEqual(second.returncode, 0, second.stdout + second.stderr)

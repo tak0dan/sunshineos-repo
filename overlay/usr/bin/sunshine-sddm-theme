@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Choose the Sunshine SDDM login theme without touching the rest of the login configuration.
-#   sunshine-sddm-theme            select the Sunshine theme (a drop-in under /etc/sddm.conf.d/)
+#   sunshine-sddm-theme            select the Sunshine theme, sunshine-sunrise (a drop-in under /etc/sddm.conf.d/)
 #   sunshine-sddm-theme check      exit 0 when the Sunshine theme is already in effect
 #   sunshine-sddm-theme undo       put back the file that was there before, or remove the drop-in
 #   sunshine-sddm-theme status     show the effective theme and where it comes from
 # options: --root DIR (for tests) --dry-run
 #
 # SDDM reads /etc/sddm.conf and every /etc/sddm.conf.d/*.conf in name order, later files winning. The drop-in written here is
-# named so that it comes last; it contains only [Theme] Current=sunshine. Other keys (autologin, session directories, ...) are
+# named so that it comes last; it contains only [Theme] Current=sunshine-sunrise. Other keys (autologin, session directories, ...) are
 # never touched. If an existing file chooses another theme it is copied to <file>.pre-sunshine before the theme is changed.
 set -u
 
@@ -29,6 +29,8 @@ ROOT=${ROOT%/}
 DIR=$ROOT/etc/sddm.conf.d
 MAIN=$ROOT/etc/sddm.conf
 TARGET=$DIR/zz-sunshine-theme.conf
+NAME=sunshine-sunrise                                  # package sunshine-sddm-sunrise
+OLD=sunshine                                           # the retired theme: its own drop-in is replaced without a backup
 
 if [ -z "$ROOT" ] && [ "$(id -u)" -ne 0 ]; then
   echo "sunshine-sddm-theme: run it as root (sudo sunshine-sddm-theme $CMD)" >&2
@@ -87,7 +89,7 @@ backup() {
 
 # Print FILE with exactly one [Theme] Current=sunshine, keeping every other line/section untouched.
 render() {
-  awk '
+  awk -v name="$NAME" '
     function header(line) {
       section = line
       sub(/^[[:space:]]*\[/, "", section)
@@ -96,7 +98,7 @@ render() {
     }
     BEGIN { in_theme = 0; wrote = 0; seen_theme = 0 }
     /^[[:space:]]*\[/ {
-      if (in_theme && !wrote) { print "Current=sunshine"; wrote = 1 }
+      if (in_theme && !wrote) { print "Current=" name; wrote = 1 }
       section = header($0)
       in_theme = (section == "Theme")
       if (in_theme) seen_theme = 1
@@ -104,20 +106,20 @@ render() {
       next
     }
     in_theme && /^[[:space:]]*Current[[:space:]]*=/ {
-      if (!wrote) { print "Current=sunshine"; wrote = 1 }
+      if (!wrote) { print "Current=" name; wrote = 1 }
       next
     }
     { print }
     END {
-      if (in_theme && !wrote) { print "Current=sunshine"; wrote = 1 }
-      if (!seen_theme) { if (NR > 0) print ""; print "[Theme]"; print "Current=sunshine" }
+      if (in_theme && !wrote) { print "Current=" name; wrote = 1 }
+      if (!seen_theme) { if (NR > 0) print ""; print "[Theme]"; print "Current=" name }
     }
   ' "$1"
 }
 
 already_selected() {
-  [ "$THEME" = sunshine ] || return 1
-  [ ! -e "$TARGET" ] || [ "$(theme_of "$TARGET")" = sunshine ]
+  [ "$THEME" = "$NAME" ] || return 1
+  [ ! -e "$TARGET" ] || [ "$(theme_of "$TARGET")" = "$NAME" ]
 }
 
 case "$CMD" in
@@ -158,17 +160,27 @@ case "$CMD" in
       exit 0
     fi
 
+    # Selecting a theme that is not there would drop the login screen to SDDM's fallback.
+    if [ ! -f "$ROOT/usr/share/sddm/themes/$NAME/Main.qml" ]; then
+      echo "sunshine-sddm-theme: the theme is not installed (install the sunshine-sddm-sunrise package)" >&2
+      exit 1
+    fi
+
+    # Our own drop-in naming the retired theme holds nothing to keep: undo must not bring it back.
+    own_old=0
+    [ ! -f "$TARGET" ] || [ -L "$TARGET" ] || [ "$(cat "$TARGET")" != "$(printf '[Theme]\nCurrent=%s' "$OLD")" ] || own_old=1
+
     if [ "$DRY" = 1 ]; then
       echo "would select the Sunshine login theme in $TARGET"
-      [ -z "$THEME" ] || [ "$THEME" = sunshine ] || echo "would back up $THEME_FILE as $THEME_FILE.pre-sunshine"
-      [ ! -e "$TARGET" ] || echo "would back up $TARGET as $TARGET.pre-sunshine"
+      [ -z "$THEME" ] || [ "$THEME" = "$NAME" ] || [ "$own_old" = 1 ] || echo "would back up $THEME_FILE as $THEME_FILE.pre-sunshine"
+      [ ! -e "$TARGET" ] || [ "$own_old" = 1 ] || echo "would back up $TARGET as $TARGET.pre-sunshine"
       exit 0
     fi
 
     mkdir -p "$DIR" || exit 1
 
     # Back up the file that currently wins before making Sunshine win, then back up our own drop-in if it is changing.
-    if [ -n "$THEME_FILE" ] && [ "$THEME" != sunshine ] && [ "$THEME_FILE" != "$TARGET" ]; then
+    if [ -n "$THEME_FILE" ] && [ "$THEME" != "$NAME" ] && [ "$THEME" != "$OLD" ] && [ "$THEME_FILE" != "$TARGET" ]; then
       backup "$THEME_FILE" || exit 1
     fi
 
@@ -177,7 +189,7 @@ case "$CMD" in
     if [ -e "$TARGET" ]; then
       render "$TARGET" >"$tmp" || exit 1
     else
-      printf '[Theme]\nCurrent=sunshine\n' >"$tmp" || exit 1
+      printf '[Theme]\nCurrent=%s\n' "$NAME" >"$tmp" || exit 1
     fi
 
     if [ -e "$TARGET" ] && cmp -s "$tmp" "$TARGET"; then
@@ -192,7 +204,7 @@ case "$CMD" in
       echo "sunshine-sddm-theme: $TARGET is a symbolic link; refusing to overwrite it" >&2
       exit 2
     fi
-    [ ! -e "$TARGET" ] || backup "$TARGET" || { rm -f "$tmp"; exit 1; }
+    [ ! -e "$TARGET" ] || [ "$own_old" = 1 ] || backup "$TARGET" || { rm -f "$tmp"; exit 1; }
     chmod 0644 "$tmp" || { rm -f "$tmp"; exit 1; }
     mv -f "$tmp" "$TARGET" || { rm -f "$tmp"; exit 1; }
     trap - EXIT
