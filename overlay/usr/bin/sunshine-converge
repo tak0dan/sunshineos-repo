@@ -36,7 +36,7 @@ theme_tool() {
 if [ "$THEME_ONLY" = 1 ]; then
   tool=$(theme_tool)
   [ -n "$tool" ] || { echo "sunshine-sddm-theme is missing (install sunshine-base)" >&2; exit 2; }
-  args=(--root "$ROOT"); [ "$DRY" = 1 ] && args+=(--dry-run)
+  args=(${ROOT:+--root "$ROOT"}); [ "$DRY" = 1 ] && args+=(--dry-run)
   exec "$tool" "${args[@]}" apply
 fi
 Y=$'\e[38;5;220m'; G=$'\e[32m'; R=$'\e[31m'; D=$'\e[2m'; N=$'\e[0m'
@@ -166,9 +166,9 @@ if [ "$CONVERT" = 1 ]; then
   log "6. Sunshine login theme (--convert)"
   theme=$(theme_tool)
   if [ -z "$theme" ]; then need "sunshine-sddm-theme is missing (update sunshine-base)"
-  elif "$theme" --root "$ROOT" check >/dev/null 2>&1; then ok "Sunshine SDDM login theme selected"
+  elif "$theme" ${ROOT:+--root "$ROOT"} check >/dev/null 2>&1; then ok "Sunshine SDDM login theme selected"
   else act "select the Sunshine SDDM login theme (other login settings stay)" && {
-    if out=$("$theme" --root "$ROOT" apply 2>&1); then
+    if out=$("$theme" ${ROOT:+--root "$ROOT"} apply 2>&1); then
       did "Sunshine SDDM login theme selected"; printf '%s\n' "$out" | sed -n '/^undo:/p' | sed 's/^/    /'
     else need "login theme: $out"; fi; }; fi
   log "7. Boot menu (--convert)"

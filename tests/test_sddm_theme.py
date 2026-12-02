@@ -60,6 +60,18 @@ class ConvergeTheme(unittest.TestCase):
         self.assertEqual(undo.returncode, 0, undo.stdout + undo.stderr)
         self.assertEqual(target.read_text(), original)
 
+    def test_an_empty_root_means_the_real_system(self):
+        r = subprocess.run(["bash", str(HELPER), "--root", "", "--help"], capture_output=True, text=True, timeout=20)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_converge_without_a_root_passes_none_on(self):
+        self.write("bin/id", "#!/bin/sh\necho 0\n").chmod(0o755)          # no sudo: only the stub helper runs
+        stub = self.write("theme", '#!/bin/sh\necho "$@"\n')
+        stub.chmod(0o755)
+        env = {"PATH": f"{self.root}/bin:/usr/bin:/bin", "SUNSHINE_SDDM_THEME": str(stub)}
+        r = subprocess.run(["bash", str(CONVERGE), "--theme-only"], capture_output=True, text=True, timeout=20, env=env)
+        self.assertEqual((r.returncode, r.stdout), (0, "apply\n"), r.stderr)
+
     def test_dry_run_does_not_create_the_drop_in(self):
         r = self.converge("--dry-run")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
