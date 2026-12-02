@@ -10,7 +10,7 @@ OUT=$PWD/out/repo; mkdir -p "$OUT"
 scripts/gen-lists.sh "$SRC" >/dev/null
 scripts/stage-src.sh "$SRC"
 chmod -R a+rX packages "$SRC/repo" 2>/dev/null || true
-docker run --rm -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -v "$PWD/packages:/packages:ro" -v "$OUT:/out" -v "$SRC/repo:/aur:ro" -v "$PWD/scripts:/scripts:ro" \
+docker run --rm --network host -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -v "$PWD/packages:/packages:ro" -v "$OUT:/out" -v "$SRC/repo:/aur:ro" -v "$PWD/scripts:/scripts:ro" \
   sunshineos-builder bash -c '
   set -e
   id builder &>/dev/null || useradd -m builder
@@ -18,6 +18,7 @@ docker run --rm -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -v "$PWD/packages:
   if [ -d /packages/sunshine-update ] && ! command -v cargo >/dev/null 2>&1; then
     pacman -Syu --noconfirm --needed rust >/dev/null
   fi
+  pacman -S --needed --noconfirm python-pillow >/dev/null   # the plasma theme package runs its own tests while building
   for d in /packages/*/; do
     p=$(basename "$d"); [ -f "$d/PKGBUILD" ] || continue
     sudo -H -u builder bash -c "rm -rf /build/$p && cp -r /packages/$p /build/$p && cd /build/$p && makepkg -df --noconfirm >/tmp/build-$p.log 2>&1" \

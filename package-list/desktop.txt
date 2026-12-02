@@ -70,7 +70,6 @@ vlc
 fwupd
 ufw
 bash-completion
-yay
 qt6-imageformats
 libjxl
 inter-font
@@ -194,3 +193,16 @@ gutenprint
 ipp-usb
 hplip
 flatpak-kcm
+repo-keys
+sunshine-keyring
+sunshine-snapshot
+sunshine-pacman-guard
+sunshine-preflight
+sunshine-mirrors
+sunshine-handoff
+sunshine-toolbox
+sunshine-evolution
+sunshine-plasma-theme
+sunshine-upgrade
+sunshine-unison
+sunshine-starmap
