@@ -1,6 +1,6 @@
 # Maintainer: tak0dan
 pkgname=sunshine-evolution
-pkgver=1.1.0
+pkgver=1.1.1
 pkgrel=1
 pkgdesc="Sunshine Evolution Engine: target-state migration of Arch-based systems to the current Sunshine OS"
 arch=('any')
@@ -8,7 +8,7 @@ url="https://github.com/tak0dan/sunshine-evolution"
 license=('GPL-3.0-only')
 depends=('python' 'pacman' 'systemd' 'gnupg' 'diffutils' 'libarchive')
 # the same engine was first packaged as sunshine-migration-engine (which sunshine-base in [sunshine] depends on): this is its successor
-provides=('sunshine-migration-engine=1.1.0')
+provides=('sunshine-migration-engine=1.1.1')
 conflicts=('sunshine-migration-engine')
 replaces=('sunshine-migration-engine')
 optdepends=('snapper: btrfs recovery checkpoints' 'sunshine-snapshot: restore point before sunshine-state updates')
