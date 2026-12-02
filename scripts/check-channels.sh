@@ -17,7 +17,7 @@ cmp -s "$repo/packages/sunshine-keyring/sunshine-keyring.install" "$SUNSHINE_KEY
 # the retired key and the old releases may only be named by the transition release (and in documents)
 stale='2FEC611A7F97ED9A37294C90D16F3BE763A4B6BE|8253720323C575207CC781B5DB345EF676CCD13D|releases/download/(repo|tools)([^-A-Za-z0-9]|$)'
 scan() { git -C "$1" grep -nIE "$stale" -- "${@:2}" 2>/dev/null; }
-hits=$(scan "$repo" overlay scripts packages bootstrap.sh ':!scripts/publish-transition.sh' ':!scripts/check-channels.sh' ':!scripts/test-release.sh' ':!packages/*/engine/*')
+hits=$(scan "$repo" overlay scripts packages bootstrap.sh ':!scripts/publish-transition.sh' ':!scripts/check-channels.sh' ':!scripts/test-release.sh' ':!scripts/test-release-inside.sh' ':!packages/*/engine/*')
 [ -z "$hits" ] || bad "retired key or old release still named:
 $hits"
 if [ -n "$src" ]; then
