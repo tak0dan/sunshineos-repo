@@ -9,6 +9,7 @@ license=('MIT')
 depends=('bash' 'sudo' 'rsync' 'git' 'python' 'sunshine-keyring>=2026.12.01' 'uni-pkg-git' 'sunshine-snapshot>=0.1.1' 'sunshine-pacman-guard' 'sunshine-preflight' 'sunshine-mirrors' 'sunshine-handoff' 'sunshine-toolbox' 'sunshine-update>=1.0.0')
 optdepends=('sunshine-payload: the Hyprland desktop (dots, Python venv)')
 backup=('etc/sunshine/snapshots.conf')
+install=sunshine-base.install
 source=(sunshine-base-src.tar.zst)
 sha256sums=('SKIP')
 noextract=(sunshine-base-src.tar.zst)

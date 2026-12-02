@@ -51,6 +51,10 @@ python3 "$here/transition-plan.py" "$before/sunshine.db" "$before/sunshine.files
   die "the transition is not safe to publish (see above)"
 mapfile -t files < <(sed -n 's/^add //p' "$work/plan")
 external=$(sed -n 's/^external //p' "$work/plan" | tr '\n' ' ')
+for f in "${files[@]}"; do
+  case $f in sunshine-base-[0-9]*) bsdtar -xOf "$new/$f" .INSTALL | grep -q '^pre_upgrade' ||
+    die "$f has no pre_upgrade: upgrading would delete the rescue image of installed systems";; esac
+done
 echo "added to the old release:"; printf '  %s\n' "${files[@]}"
 echo "dependencies that must come from the Arch repositories: ${external:-none}"
 if command -v pacman >/dev/null && pacman -Slq core >/dev/null 2>&1; then

@@ -1,0 +1,23 @@
+# sunshine-base up to 0.8-11 shipped the rescue image (about 1.1 GB); this package does not, so pacman deletes it during the
+# upgrade. A second name for the same file (no extra disk space) survives that; afterwards it is renamed back and belongs
+# to no package: the user removes it with "sunshine-rescue-boot remove". Boot entries keep pointing at the same path.
+_iso=usr/share/sunshine/rescue/sunshineos-rescue.iso
+
+_restore_rescue() {
+  [ -e "/$_iso.keep" ] || return 0
+  if [ -e "/$_iso" ]; then rm -f "/$_iso.keep"; return 0; fi
+  mv "/$_iso.keep" "/$_iso" &&
+    echo "The SunshineOS rescue image and its boot entry are kept. To remove them: sudo sunshine-rescue-boot remove"
+}
+
+pre_upgrade() {
+  [ -f "/$_iso" ] || return 0
+  [ "/$_iso" -ef "/$_iso.keep" ] && return 0     # left by an interrupted run
+  ln -f "/$_iso" "/$_iso.keep" || mv -f "/$_iso" "/$_iso.keep" ||
+    echo "WARNING: the rescue image /$_iso could not be preserved" >&2
+}
+
+post_upgrade() { _restore_rescue; }
+
+# also after an upgrade that was cut off and is installed again from scratch
+post_install() { _restore_rescue; }

@@ -77,6 +77,12 @@ def main(old_db, old_files, new_db, new_files, *roots):
             if both:
                 problems.append(f"{name} and the old release's {other} both ship: {' '.join(sorted(both)[:5])}")
 
+    # installed systems keep the rescue image across the upgrade (sunshine-base.install): its tool and service must come along
+    shipped, was = set().union(*mine.values()), file_lists(old_files, ["sunshine-base"])["sunshine-base"]
+    for path in ("usr/bin/sunshine-rescue-boot", "usr/lib/systemd/system/sunshine-rescue-boot.service"):
+        if path in was and path not in shipped:
+            problems.append(f"the old sunshine-base ships {path} and no added package does")
+
     for problem in problems:
         print(f"problem: {problem}", file=sys.stderr)
     for name in sorted(add):
