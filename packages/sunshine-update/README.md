@@ -13,6 +13,11 @@ under `/usr/lib/sunshine/evolution-engine`:
 this directory; `scripts/build-repo.sh` discovers the PKGBUILD automatically and
 installs `rust` in the builder container when `cargo` is missing.
 
+`stage-a/` keeps the wrapper, polkit policy, provisioning tool, recipe and notes of the former standalone 0.9.0
+package from the SunshineOS repository; it is not packaged. That package's public trust material (earlier key) stays
+in the SunshineOS repository. `stage-a/engine.sha256` matches the engine as merged from
+`SunshineOS_Development-Testing` commit `d0494f3`.
+
 ## Manual release steps (not automated in this repo)
 
 The Stage A trust material is deliberately **not** committed here:

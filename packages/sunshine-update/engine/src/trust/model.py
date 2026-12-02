@@ -4,6 +4,8 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
+import os
+import stat
 import subprocess
 import tempfile
 from dataclasses import dataclass, field
@@ -436,6 +438,19 @@ def verify_receipt(
     return not errors, payload, tuple(errors)
 
 
+def validsig_matches(status: str, fingerprint: str) -> bool:
+    """Match only the signer field of a ``[GNUPG:] VALIDSIG`` status line."""
+    expected = "".join(fingerprint.split()).upper()
+    if not expected:
+        return False
+    for line in status.splitlines():
+        parts = line.split()
+        if (parts[:2] == ["[GNUPG:]", "VALIDSIG"] and len(parts) > 2
+                and "".join(parts[2].split()).upper() == expected):
+            return True
+    return False
+
+
 def gpg_verifier(keyring: str | Path, gpg: str = "gpg") -> Verifier:
     """Create a verifier backed by a dedicated GPG keyring.
 
@@ -444,9 +459,12 @@ def gpg_verifier(keyring: str | Path, gpg: str = "gpg") -> Verifier:
     dependencies.
     """
     keyring_path = Path(keyring).resolve()
+    if not keyring_path.is_file():
+        raise FileNotFoundError(f"trust keyring not found: {keyring_path}")
+    if stat.S_IMODE(keyring_path.stat().st_mode) & 0o022:
+        raise PermissionError(f"trust keyring is group/world writable: {keyring_path}")
 
     def verify(fingerprint: str, payload: bytes, signature: str) -> bool:
-        del fingerprint  # gpg selects the key from the signature
         with tempfile.TemporaryDirectory(prefix="sunshine-trust-") as tmp:
             tmpdir = Path(tmp)
             payload_path = tmpdir / "payload"
@@ -456,13 +474,22 @@ def gpg_verifier(keyring: str | Path, gpg: str = "gpg") -> Verifier:
                 sig_path.write_bytes(bytes.fromhex(signature))
             except ValueError:
                 return False
+            # An empty GNUPGHOME prevents host configuration (notably keyboxd)
+            # from causing --keyring to be ignored. Only the dedicated keyring
+            # may establish trust.
+            env = dict(os.environ)
+            env["GNUPGHOME"] = tmp
             result = subprocess.run(
                 [gpg, "--no-default-keyring", "--keyring", str(keyring_path),
-                 "--batch", "--verify", str(sig_path), str(payload_path)],
+                 "--batch", "--status-fd", "1", "--verify",
+                 str(sig_path), str(payload_path)],
                 capture_output=True,
                 text=True,
                 check=False,
+                env=env,
             )
-            return result.returncode == 0
+            if result.returncode != 0:
+                return False
+            return validsig_matches(result.stdout, fingerprint)
 
     return verify
