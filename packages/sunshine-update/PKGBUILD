@@ -1,7 +1,7 @@
 # Maintainer: tak0dan
 pkgname=sunshine-update
 pkgver=1.0.0
-pkgrel=3
+pkgrel=4
 pkgdesc="Sunshine OS update command: Evolution Engine (Stage A bootstrap and Python Core) and the /usr/bin/sunshine-update entry point"
 arch=('x86_64')
 url="https://github.com/tak0dan/SunshineOS"
