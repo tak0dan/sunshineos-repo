@@ -1,6 +1,6 @@
 # Maintainer: tak0dan
 pkgname=sunshine-unison
-pkgver=1.0.0
+pkgver=1.1.0
 pkgrel=1
 pkgdesc="One set of settings for many desktops: ranked stacks for Hyprland, Plasma, XFCE and more (GUI, TUI, CLI)"
 arch=('any')
