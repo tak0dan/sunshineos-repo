@@ -10,6 +10,8 @@ use_key "$1"
 require_pinned
 cd "${2:-$here/../out/repo}"
 shopt -s nullglob
+# GitHub renames ':' (a version epoch) in release asset names to '.': a database that keeps the ':' points at a 404
+for p in ./*:*.pkg.tar.zst; do mv -f "$p" "${p//:/.}"; done
 pkgs=(./*.pkg.tar.zst)
 [ ${#pkgs[@]} -gt 0 ] || die "no packages in $PWD"
 rm -f ./*.sig sunshine.db* sunshine.files*
