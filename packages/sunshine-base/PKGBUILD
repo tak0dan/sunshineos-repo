@@ -16,5 +16,5 @@ noextract=(sunshine-base-src.tar.zst)
 
 package() {
   tar --zstd -xf "$srcdir/sunshine-base-src.tar.zst" -C "$pkgdir" --no-same-owner
-  chmod 755 "$pkgdir"/usr/bin/sunshine-* "$pkgdir/etc/grub.d/42_nixos"
+  chmod 755 "$pkgdir"/usr/bin/sunshine-* "$pkgdir"/etc/grub.d/{11_sunshine_modes,42_nixos}
 }
