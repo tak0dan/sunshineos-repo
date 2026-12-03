@@ -46,6 +46,8 @@ missing=$(grep -rhoE '^(Exec|ExecStart|ExecStartPre|ExecStartPost|ExecStop)[[:sp
             "$B/usr/share/libalpm/hooks" "$B/usr/lib/systemd" "$B/usr/share/applications" 2>/dev/null \
           | sed -E 's/^[^=]*=[[:space:]]*[-@!+:]*//; s/[;"]+$//' | sort -u | while read -r p; do [ -e "$B$p" ] || echo "$p"; done)
 [ -z "$missing" ] || { echo "sunshine-base: referenced but not packaged (add them to the tool list):" $missing >&2; exit 1; }
+# the wallpapers and logos in this package are not under the GPL: their notice travels with them
+install -Dm644 "$SRC/branding/IMAGES-LICENSE" "$B/usr/share/licenses/sunshine-base/IMAGES-LICENSE"
 normalise "$B"; pack "$B" "$HERE/packages/sunshine-base/sunshine-base-src.tar.zst"
 echo "sunshine-base source: $(du -h "$HERE/packages/sunshine-base/sunshine-base-src.tar.zst" | cut -f1)"
 

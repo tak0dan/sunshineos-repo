@@ -1,11 +1,11 @@
 # Maintainer: tak0dan
 pkgname=sunshine-payload
 pkgver=0.1
-pkgrel=1
+pkgrel=2
 pkgdesc="Sunshine OS Hyprland desktop payload: dotfiles, Python venv, session files (applied by sunshine-payload-apply)"
 arch=('any')
 url="https://github.com/tak0dan/SunshineOS"
-license=('GPL3')
+license=('GPL-3.0-or-later' 'MIT' 'Apache-2.0' 'CC-BY-4.0' 'LicenseRef-SunshineOS-Images')
 depends=('sunshine-base')
 options=('!strip' '!debug')
 source=(sunshine-payload-src.tar.zst)
@@ -14,4 +14,6 @@ noextract=(sunshine-payload-src.tar.zst)
 
 package() {
   tar --zstd -xf "$srcdir/sunshine-payload-src.tar.zst" -C "$pkgdir" --no-same-owner
+  install -d -m755 "$pkgdir/usr/share/licenses/$pkgname"
+  install -m644 "$pkgdir"/usr/share/sunshine/hyprland/root/usr/share/sunshine/licenses/payload/* "$pkgdir/usr/share/licenses/$pkgname/"
 }
