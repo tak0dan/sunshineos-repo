@@ -27,7 +27,12 @@ docker run --rm --network host -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -v 
     echo "built $p"
   done
   # packages that are only in the AUR: built once by the ISO build, published here so a plain Arch machine does not need the AUR
-  for f in /aur/*.pkg.tar.zst; do case "$f" in *-debug-*|*/calamares-*) continue;; esac; cp -f "$f" /out/; done
+  for f in /aur/*.pkg.tar.zst; do
+    case "$f" in *-debug-*|*/calamares-*) continue;; esac
+    n=${f##*/}; n=${n%-*-*-*}
+    for o in /out/"$n"-*.pkg.tar.zst*; do b=${o##*/}; [ "${b%-*-*-*}" != "$n" ] || rm -f "$o"; done   # an older version listed after the new one would win in the database
+    cp -f "$f" /out/
+  done
   bash /scripts/fix-pkg-modes-inside.sh /out
   cd /out && rm -f sunshine.db* sunshine.files* && repo-add -q sunshine.db.tar.gz ./*.pkg.tar.zst
   chown -R "$HOST_UID:$HOST_GID" /out'
