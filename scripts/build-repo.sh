@@ -30,6 +30,7 @@ docker run --rm --network host -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -v 
   for f in /aur/*.pkg.tar.zst; do
     case "$f" in *-debug-*|*/calamares-*) continue;; esac
     n=${f##*/}; n=${n%-*-*-*}
+    if [ -d "/packages/$n" ]; then continue; fi   # built from packages/ above: an older copy in SunshineOS/repo must never replace it
     for o in /out/"$n"-*.pkg.tar.zst*; do b=${o##*/}; [ "${b%-*-*-*}" != "$n" ] || rm -f "$o"; done   # an older version listed after the new one would win in the database
     cp -f "$f" /out/
   done

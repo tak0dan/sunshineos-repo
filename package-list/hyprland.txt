@@ -113,4 +113,3 @@ libqalculate
 cava
 fastfetch
 lsd
-windfall
