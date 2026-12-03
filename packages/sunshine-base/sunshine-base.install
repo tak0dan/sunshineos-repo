@@ -17,7 +17,15 @@ pre_upgrade() {
     echo "WARNING: the rescue image /$_iso could not be preserved" >&2
 }
 
-post_upgrade() { _restore_rescue; }
+# the store's own catalogue timer is gone (the engine ships uni-catalog.timer): systems installed from an image keep it switched on
+_move_store_timer() {
+  local wants=etc/systemd/user/timers.target.wants
+  [ -L "/$wants/sunshine-store-indexer.timer" ] || return 0
+  rm -f "/$wants/sunshine-store-indexer.timer"
+  ln -sf /usr/lib/systemd/user/uni-catalog.timer "/$wants/uni-catalog.timer"
+}
+
+post_upgrade() { _restore_rescue; _move_store_timer; }
 
 # also after an upgrade that was cut off and is installed again from scratch
 post_install() { _restore_rescue; }
