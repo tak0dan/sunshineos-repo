@@ -204,6 +204,7 @@ sunshine-toolbox
 sunshine-evolution
 sunshine-plasma-theme
 sunshine-sddm-sunrise
+sunshine-hwdetect
 sunshine-upgrade
 sunshine-unison
 sunshine-starmap
