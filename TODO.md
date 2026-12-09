@@ -77,3 +77,5 @@ Order matters: each stage works on its own and is tested in a throwaway Arch con
 ## 5. Docs
 - [ ] Install page on the project website ("Already on Arch?").
 - [ ] What is changed on the machine, how to undo it (`--convert` creates a snapshot first when snapper/btrfs is present).
+
+- [ ] Unified signing key: the repository now pins two keys (old E748DE96, new 79E9CC87 created 2026-12-09); retire one (import the old private key, or a key statement signed by it). Publish the signed repository only after existing systems can get sunshine-keyring 2026.12.02. See SunshineOS docs/ROADMAP.md.
