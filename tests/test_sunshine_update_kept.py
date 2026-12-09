@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """/usr/bin/sunshine-update belonged to sunshine-base up to 0.8; it must reach every system that gets a newer sunshine-base."""
 import io
+import os
 import pathlib
 import subprocess
 import sys
@@ -9,11 +10,13 @@ import tempfile
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
+# the packages sunshine-base and sunshine-update live in the SunshineOS repository (pkgs/): SUNSHINE_SRC, default the checkout next to this one
+SRC = pathlib.Path(os.environ.get("SUNSHINE_SRC", REPO.parent / "SunshineOS"))
 
 
 def array(package, name):
     script = f'source "$1" >/dev/null; printf "%s\\n" "${{{name}[@]}}"'
-    return subprocess.run(["bash", "-c", script, "_", str(REPO / "packages" / package / "PKGBUILD")],
+    return subprocess.run(["bash", "-c", script, "_", str(SRC / "pkgs" / package / "PKGBUILD")],
                           capture_output=True, text=True, check=True).stdout.split("\n")[:-1]
 
 
@@ -28,10 +31,11 @@ def db(path, packages):
             tar.addfile(info, io.BytesIO(data))
 
 
+@unittest.skipUnless((SRC / "pkgs/sunshine-base/PKGBUILD").exists(), "needs a SunshineOS checkout (SUNSHINE_SRC)")
 class Kept(unittest.TestCase):
     def test_sunshine_base_requires_the_update_command(self):
         self.assertIn("sunshine-update>=1.0.0", array("sunshine-base", "depends"))
-        self.assertIn('"$U/usr/bin/sunshine-update"', (REPO / "scripts/stage-src.sh").read_text())
+        self.assertIn('"$U/usr/bin/sunshine-update"', (SRC / "tools/stage-base.sh").read_text())
 
     def test_the_transition_release_gets_it(self):
         with tempfile.TemporaryDirectory() as tmp:

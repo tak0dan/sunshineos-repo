@@ -38,7 +38,7 @@ build() {   # build DIR [SOURCE_REPO]
 }
 chmod -R a+rX /w/repo-keys /w/keyring /w/dist/packages
 NOCHECK=--nocheck
-t "repo-keys package builds (its unit tests run separately)" build /w/dist/packages/repo-keys /w/repo-keys
+[ -d /w/dist/packages/repo-keys ] && t "repo-keys package builds (its unit tests run separately)" build /w/dist/packages/repo-keys /w/repo-keys   # lives in SunshineOS/pkgs now
 NOCHECK=
 t "sunshine-keyring package builds" build /w/dist/packages/sunshine-keyring /w/keyring
 t "sunshine-base package builds from the staged sources" build /w/dist/packages/sunshine-base

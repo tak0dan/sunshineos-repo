@@ -51,13 +51,33 @@ pacman (the same idea as `garuda-health --fix`).
 | Pass | What it makes true | Needs |
 |------|--------------------|-------|
 | 1 | pacman works: no stale lock, keyring initialised, mirrors answer, no half-finished upgrade | pacman |
-| 2 | the `[sunshine]` repository and its key are in `pacman.conf` | pacman |
-| 3 | `sunshine-base` is installed (a meta-package that pulls the whole package set) | the repo from pass 2 |
-| 4 | configs, hooks, scripts and the store are in place; services enabled | `sunshine-base` |
+| 2 | the signing key is verified first, then the repositories are put in order in `pacman.conf`: core, extra, multilib, chaotic-aur, optional repositories, `[sunshine]` last (`sunshine-repo ensure`); if the database sync fails `pacman.conf` is restored | pacman |
+| 3 | `sunshine-base` (and `sunshine-update`) are installed from `[sunshine]` like any package | the repo from pass 2 |
+| 4 | configs, hooks, scripts and the store are in place; services enabled; old `sunshine-app-*` wrappers replaced (4b), optional repositories (4c) and the sun with its moons (4d) applied when asked | `sunshine-base` |
 | 5 | identity (`os-release`, `issue`, branding) restored; initramfs and GRUB menu rebuilt (including the NixOS entry) | all above |
 
 Rules: it never removes your packages or your files; it does not touch the bootloader or partitions unless
 `--convert` is given; each pass prints what it changed, and a pass that changes nothing means "done".
+
+### Options
+
+```sh
+sunshine-converge --list-suns                         # the suns (editions) with their moons, and the optional repositories
+sunshine-converge --loop --sun betelgeuse --moons io,titan --repos cachyos
+sunshine-converge --dry-run --sun capella             # only says what would change
+```
+
+- `--sun NAME` and `--moons a,b,c`: once the base is converged, `sunshine-flavor apply NAME --moons a,b,c --online` is run (`sunshine-starmap`
+  is installed first if needed). Moons belong to a sun, so `--moons` needs `--sun`. Applying again does nothing when the choice is already recorded.
+- `--repos cachyos,athena,garuda,steamos`: after the base is installed, `sunshine-repos enable NAME` for each (default: none). The tool checks
+  the repository key against a pinned fingerprint before `pacman.conf` is changed; `[sunshine]` stays last.
+- Unknown suns, moons or repository names are refused with exit status 2 before anything is changed (the live data of `sunshine-flavor` and
+  `repos.toml` is used when installed, otherwise a built-in list; it is checked again before applying).
+- `sunshine-app-*` wrapper packages left from older systems are replaced: the upstream packages they depended on stay (marked as explicitly
+  installed), only the wrapper is removed with `pacman -Rdd`. A package that is not named `sunshine-app-*`, or that ships a program of its own, is never touched.
+
+Tests may point the converter at stubs: `SUNSHINE_PACMAN_CONF`, `SUNSHINE_OS_RELEASE`, `SUNSHINE_STATE`, `SUNSHINE_REPO_TOOL`, `SUNSHINE_REPOS_TOOL`,
+`SUNSHINE_FLAVOR_TOOL`, `SUNSHINE_REPOS_DATA`, `SUNSHINE_PACKAGE_LISTS`, `SUNSHINE_CONVERGE_TMP` (defaults are the real system paths; `--root DIR` moves them under DIR).
 
 With `--convert` it also selects the Sunshine SDDM login theme in `/etc/sddm.conf.d/zz-sunshine-theme.conf`. That drop-in
 sets only `[Theme] Current=sunshine`; autologin, session choices and other keys stay where they are. A different theme that was
@@ -70,7 +90,7 @@ packages/      PKGBUILDs of everything that is not in the official repos (sunshi
 package-list/  package lists (desktop, Hyprland)
 scripts/       build-repo.sh (build), release-channels.sh (sign), publish.sh (upload), checks and release tests
 overlay/       files shipped by sunshine-base, including sunshine-converge
-tests/         tests
+tests/         tests (`python3 -m unittest discover tests`)
 TODO.md        steps and open decisions
 ```
 

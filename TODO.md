@@ -44,7 +44,10 @@ Order matters: each stage works on its own and is tested in a throwaway Arch con
       broken db (`pacman -Dk`), missing `/var/lib/pacman/sync`.
 - [x] Pass 2: write the `[sunshine]` section idempotently, import and sign the repo key.
 - [x] Pass 3-5 as in the README table; `--convert` gate for bootloader/initramfs/os-release.
-- [ ] `--dry-run` prints the plan; `--loop` repeats until exit 0 or no progress (guard against endless loops: stop when two
+- [x] Converter options `--sun/--moons/--repos/--list-suns`, repository order via `sunshine-repo ensure`, replacement of `sunshine-app-*` wrappers
+      (tests/test_converge_options.py, stubs only). Unverified: a real pacman run (VM/container).
+- [ ] Converter: `sunshine-base` should depend on `sunshine-starmap` (the converter installs it on demand for `--sun`) or ship `sunshine-flavor`.
+- [x] `--dry-run` prints the plan (`would:` lines; covers the new steps); `--loop` repeats until exit 0 or no progress (guard against endless loops: stop when two
       passes in a row fix the same thing).
 - [x] A standalone bootstrap one-liner for a machine that has no doctor yet:
       `curl -fsSL .../bootstrap.sh | sudo sh` (adds the repo, installs `sunshine-base`, runs the doctor). Needs only pacman + curl.

@@ -6,7 +6,13 @@
 #   sunshine-converge --loop          repeat until nothing changes any more (stops early when a pass makes no progress)
 #   sunshine-converge --dry-run       only say what would be done
 #   sunshine-converge --theme-only    only select the Sunshine SDDM login theme (no pacman; --root DIR for a fake root in tests)
+#   sunshine-converge --list-suns     print the suns (editions) and their moons, then exit
+#   sunshine-converge --sun NAME [--moons a,b,c]   after the base is converged: sunshine-flavor apply NAME --moons a,b,c --online
+#   sunshine-converge --repos cachyos,athena,garuda,steamos   after the base is installed: sunshine-repos enable NAME (default: none)
 #   options: --no-hyprland  --repo-url URL  --force-derivative  --root DIR
+# Unknown suns, moons and repositories are refused before anything is changed. Repository order: core, extra, multilib, chaotic-aur,
+# the optional ones, [sunshine] LAST (sunshine-repo ensure keeps it so). sunshine-app-* wrapper packages (gone upstream-first: an app is its
+# upstream package) are replaced: the packages they depended on stay, only the wrapper is removed.
 # Exit status: 0 everything is as it should be, 1 something was changed (run again, or use --loop), 2 something needs you.
 # It never removes packages or files of yours; files it replaces are kept as *.pre-sunshine.
 set -uo pipefail
@@ -15,16 +21,79 @@ set -uo pipefail
 REPO_URL=${SUNSHINE_REPO_URL:-https://github.com/tak0dan/sunshineos-repo/releases/download/repo-2026}
 REPO_KEY=E748DE96A5233ECCEA291583D3967EB8630509CB
 ORIG=("$@")
-DRY=0; LOOP=0; CONVERT=0; HYPR=1; FORCE=0; THEME_ONLY=0
+DRY=0; LOOP=0; CONVERT=0; HYPR=1; FORCE=0; THEME_ONLY=0; LIST_SUNS=0
+SUN=""; MOONS=""; REPOS=""
 ROOT=${SUNSHINE_CONVERGE_ROOT:-}
 while [ $# -gt 0 ]; do case "$1" in
   --dry-run) DRY=1;; --loop) LOOP=1;; --convert) CONVERT=1;; --no-hyprland) HYPR=0;; --force-derivative) FORCE=1;;
-  --theme-only) THEME_ONLY=1;;
+  --theme-only) THEME_ONLY=1;; --list-suns) LIST_SUNS=1;;
+  --sun) SUN=${2:?--sun needs a name}; shift;;
+  --moons) MOONS=${2:?--moons needs a comma separated list}; shift;;
+  --repos) REPOS=${2:?--repos needs a comma separated list}; shift;;
   --repo-url) REPO_URL=${2:?}; shift;;
   --root) ROOT=${2:?}; shift;;
-  -h|--help) sed -n 2,11p "$0"; exit 0;;
+  -h|--help) sed -n 2,17p "$0"; exit 0;;
   *) echo "unknown option: $1" >&2; exit 2;; esac; shift; done
 ROOT=${ROOT%/}
+# Paths and tools; the defaults are the real system, tests point them at a fake root or at stubs.
+CONF=${SUNSHINE_PACMAN_CONF:-$ROOT/etc/pacman.conf}
+OSREL=${SUNSHINE_OS_RELEASE:-$ROOT/etc/os-release}
+STATE=${SUNSHINE_STATE:-$ROOT/var/lib/sunshine}
+TMPD=${SUNSHINE_CONVERGE_TMP:-/tmp}
+REPO_TOOL=${SUNSHINE_REPO_TOOL:-/usr/bin/sunshine-repo}
+REPOS_TOOL=${SUNSHINE_REPOS_TOOL:-/usr/bin/sunshine-repos}
+FLAVOR_TOOL=${SUNSHINE_FLAVOR_TOOL:-/usr/bin/sunshine-flavor}
+REPOS_DATA=${SUNSHINE_REPOS_DATA:-$ROOT/usr/share/sunshine/repos.toml}
+# Fallbacks for a system that has not got the tools yet (sunshine-flavor comes with sunshine-starmap); the live data wins when present
+# and is checked again before anything is applied.
+FALLBACK_SUNS="sol sirius betelgeuse capella polaris canopus"
+FALLBACK_MOONS_betelgeuse="luna io titan europa ganymede triton antares"
+FALLBACK_REPOS="cachyos athena garuda steamos"
+known_suns() {
+  if [ -x "$FLAVOR_TOOL" ] && out=$("$FLAVOR_TOOL" list 2>/dev/null) && [ -n "$out" ]; then
+    printf '%s\n' "$out" | grep -v 'future release' | awk 'NF{print $1}'
+  else printf '%s\n' $FALLBACK_SUNS; fi
+}
+known_moons() {   # moons of sun $1
+  if [ -x "$FLAVOR_TOOL" ] && out=$("$FLAVOR_TOOL" moons "$1" 2>/dev/null); then printf '%s\n' "$out" | awk 'NF{print $1}'
+  else local v="FALLBACK_MOONS_${1//-/_}"; printf '%s\n' ${!v:-}; fi
+}
+known_repos() {
+  if [ -f "$REPOS_DATA" ]; then sed -n 's/^id[[:space:]]*=[[:space:]]*"\([a-z0-9-]*\)".*/\1/p' "$REPOS_DATA"
+  else printf '%s\n' $FALLBACK_REPOS; fi
+}
+has_word() { grep -qxF -- "$2" <<<"$1"; }
+# Names are checked as data first: only then are they handed to anything. Returns 0 when everything is valid, else prints the reason.
+validate_choices() {
+  local m r suns
+  if [ -n "$MOONS" ] && [ -z "$SUN" ]; then echo "--moons needs --sun (moons belong to a sun)"; return 1; fi
+  if [ -n "$SUN" ]; then
+    [[ $SUN =~ ^[a-z0-9-]{1,30}$ ]] || { echo "invalid sun name '$SUN'"; return 1; }
+    suns=$(known_suns)
+    has_word "$suns" "$SUN" || { echo "unknown sun '$SUN' (available: $(echo $suns); see --list-suns)"; return 1; }
+    local km; km=$(known_moons "$SUN")
+    for m in ${MOONS//,/ }; do
+      [[ $m =~ ^[a-z0-9-]{1,30}$ ]] || { echo "invalid moon id '$m'"; return 1; }
+      has_word "$km" "$m" || { echo "unknown moon '$m' for $SUN (available: $(echo ${km:-none}); see --list-suns)"; return 1; }
+    done
+  fi
+  local kr; kr=$(known_repos)
+  for r in ${REPOS//,/ }; do
+    [[ $r =~ ^[a-z0-9-]{1,30}$ ]] || { echo "invalid repository name '$r'"; return 1; }
+    has_word "$kr" "$r" || { echo "unknown repository '$r' (available: $(echo $kr))"; return 1; }
+  done
+  [[ $MOONS$REPOS =~ ^[a-z0-9,-]*$ ]] || { echo "invalid characters in --moons/--repos"; return 1; }
+  return 0
+}
+if [ "$LIST_SUNS" = 1 ]; then
+  echo "Suns (editions) and their moons (optional add-ons):"
+  for s in $(known_suns); do
+    echo "  $s"; for m in $(known_moons "$s"); do echo "      moon: $m"; done
+  done
+  echo "Optional repositories (--repos): $(known_repos | tr '\n' ' ')"
+  exit 0
+fi
+if ! msg=$(validate_choices); then echo "sunshine-converge: $msg" >&2; exit 2; fi
 # The theme helper ships in sunshine-base; a checkout next to this script is enough for --theme-only and tests.
 theme_tool() {
   local t=${SUNSHINE_SDDM_THEME:-/usr/bin/sunshine-sddm-theme}
@@ -40,7 +109,7 @@ if [ "$THEME_ONLY" = 1 ]; then
   exec "$tool" "${args[@]}" apply
 fi
 Y=$'\e[38;5;220m'; G=$'\e[32m'; R=$'\e[31m'; D=$'\e[2m'; N=$'\e[0m'
-STATE=/var/lib/sunshine; mkdir -p "$STATE" 2>/dev/null
+mkdir -p "$STATE" 2>/dev/null
 changed=0; problems=0
 ok()   { printf '  %s✔%s %s\n' "$G" "$N" "$*"; }
 did()  { changed=1; printf '  %s↺%s %s\n' "$Y" "$N" "$*"; }
@@ -53,10 +122,10 @@ pass() {
 changed=0; problems=0
 
 log "Is this Arch?"
-. /etc/os-release 2>/dev/null
+. "$OSREL" 2>/dev/null
 case " ${ID:-} ${ID_LIKE:-} " in
   *" sunshine "*|*" sunshineos "*) ok "already identifies as Sunshine OS";;
-  *" arch "*) if [ -f /etc/arch-release ] && [ "${ID:-}" = arch ]; then ok "Arch Linux";
+  *" arch "*) if [ -f "${OSREL%/*}/arch-release" ] && [ "${ID:-}" = arch ]; then ok "Arch Linux";
               elif [ "$FORCE" = 1 ]; then ok "Arch derivative (${ID:-?}), forced";
               else need "this is ${PRETTY_NAME:-a derivative of Arch}: its own repositories can conflict with Sunshine's. Use --force-derivative to go on"; return; fi;;
   *) need "not an Arch based system (ID=${ID:-?})"; return;;
@@ -64,19 +133,19 @@ esac
 command -v pacman >/dev/null || { need "pacman is missing"; return; }
 
 log "1. Package manager"
-if [ -e /var/lib/pacman/db.lck ]; then
+if [ -e $ROOT/var/lib/pacman/db.lck ]; then
   if pgrep -x pacman >/dev/null; then need "a package operation is running right now: wait for it"; return
-  else act "remove the stale lock" && { rm -f /var/lib/pacman/db.lck; did "stale db.lck removed"; }; fi
+  else act "remove the stale lock" && { rm -f $ROOT/var/lib/pacman/db.lck; did "stale db.lck removed"; }; fi
 else ok "no lock file"; fi
 if pacman-key --list-keys 2>/dev/null | grep -q 'Arch Linux'; then ok "keyring has the Arch keys"
 else act "initialise the keyring" && { pacman-key --init >/dev/null 2>&1; pacman-key --populate archlinux >/dev/null 2>&1; did "keyring initialised"; }; fi
-if grep -qE '^\s*Server\s*=' /etc/pacman.d/mirrorlist 2>/dev/null; then ok "mirrorlist has servers"
-else act "write a mirrorlist" && { cp -a /etc/pacman.d/mirrorlist /etc/pacman.d/mirrorlist.pre-sunshine 2>/dev/null
-  printf 'Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch\nServer = https://mirror.rackspace.com/archlinux/$repo/os/$arch\n' > /etc/pacman.d/mirrorlist; did "mirrorlist written"; }; fi
+if grep -qE '^\s*Server\s*=' $ROOT/etc/pacman.d/mirrorlist 2>/dev/null; then ok "mirrorlist has servers"
+else act "write a mirrorlist" && { cp -a $ROOT/etc/pacman.d/mirrorlist $ROOT/etc/pacman.d/mirrorlist.pre-sunshine 2>/dev/null
+  printf 'Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch\nServer = https://mirror.rackspace.com/archlinux/$repo/os/$arch\n' > $ROOT/etc/pacman.d/mirrorlist; did "mirrorlist written"; }; fi
 
 log "2. The [sunshine] repository"
 # pacman verifies this repository from the first download on: the one pinned key is trusted before it is added
-key_trusted() { [ "$(gpg --homedir /etc/pacman.d/gnupg --no-permission-warning --lock-never --batch --with-colons --list-keys "$REPO_KEY" 2>/dev/null | awk -F: '$1=="pub"{print $2; exit}')" = f ]; }
+key_trusted() { [ "$(gpg --homedir $ROOT/etc/pacman.d/gnupg --no-permission-warning --lock-never --batch --with-colons --list-keys "$REPO_KEY" 2>/dev/null | awk -F: '$1=="pub"{print $2; exit}')" = f ]; }
 trust_repo_key() {
   local t rc=1
   t=$(mktemp -d) || return 1
@@ -91,18 +160,51 @@ trust_repo_key() {
 if key_trusted; then ok "the Sunshine signing key is trusted"
 else act "trust the Sunshine signing key $REPO_KEY" && { if trust_repo_key; then did "Sunshine signing key trusted"
   else need "the pinned Sunshine key could not be fetched from $REPO_URL and trusted"; return; fi; }; fi
-if grep -q '^\[sunshine\]' /etc/pacman.conf; then
-  cur=$(awk '/^\[sunshine\]/{f=1;next} /^\[/{f=0} f&&/^Server/{print $3;exit}' /etc/pacman.conf)
-  if [ "$cur" = "$REPO_URL" ]; then ok "[sunshine] points at $cur"
-  else act "point [sunshine] at $REPO_URL" && { cp -a /etc/pacman.conf /etc/pacman.conf.pre-sunshine; 
-    sed -i "/^\[sunshine\]/,/^\[/{s|^Server\s*=.*|Server = $REPO_URL|}" /etc/pacman.conf; did "[sunshine] repository updated"; }; fi
-else act "add the [sunshine] repository" && { cp -a /etc/pacman.conf /etc/pacman.conf.pre-sunshine
-  printf '\n[sunshine]\nSigLevel = PackageRequired DatabaseOptional\nServer = %s\n' "$REPO_URL" >> /etc/pacman.conf; did "[sunshine] repository added"; }; fi
-if grep -q '^\[sunshine\]' /etc/pacman.conf && sed -n '/^\[sunshine\]/,/^\[[^s]/p' /etc/pacman.conf | grep -qE '^SigLevel.*TrustAll'; then
-  act "require signatures from [sunshine]" && { sed -i "/^\[sunshine\]/,/^\[/{s|^SigLevel[[:space:]]*=.*|SigLevel = PackageRequired DatabaseOptional|}" /etc/pacman.conf; did "[sunshine] now requires signed packages"; }
+# pacman.conf is only touched after the key above is trusted; a copy is kept and put back if the database sync fails
+conf_sum() { md5sum "$CONF" 2>/dev/null | cut -d' ' -f1; }
+CONFBAK=$TMPD/sunshine-converge-pacman.conf.bak; cp -a "$CONF" "$CONFBAK" 2>/dev/null
+sync_dbs() {   # pacman -Sy; when it fails and pacman.conf was changed by this run, the old file comes back
+  if $PAC -Sy >$TMPD/sunshine-converge-sy.log 2>&1; then return 0; fi
+  local why; why=$(grep -m1 -i 'error' $TMPD/sunshine-converge-sy.log | cut -c1-120)
+  if [ -f "$CONFBAK" ] && [ "$(md5sum < "$CONFBAK")" != "$(md5sum < "$CONF")" ]; then
+    cp -a "$CONFBAK" "$CONF" && why="$why (pacman.conf restored)"; fi
+  need "cannot reach the repositories: $why"; return 1
+}
+# the repository order: core, extra, multilib, chaotic-aur, optional repositories, [sunshine] LAST. sunshine-repo ensure (from sunshine-base)
+# implements it; before it is installed the same rule is applied here: [sunshine] is appended at the end, or moved there.
+sunshine_last() { [ "$(awk '/^\[/ && $0!="[options]"{l=$0} END{print l}' "$CONF")" = "[sunshine]" ]; }
+move_sunshine_last() {
+  python3 - "$CONF" <<'PY'
+import re, sys
+p = sys.argv[1]; s = open(p).read()
+m = re.search(r"\n\[sunshine\]\n(?:[^\[\n][^\n]*\n)*", s)
+if not m: sys.exit(0)
+blk = m.group(0).strip("\n") + "\n"; s = s.replace(m.group(0), "\n", 1).rstrip("\n") + "\n\n" + blk
+open(p, "w").write(s)
+PY
+}
+before=$(conf_sum)
+if [ -x "$REPO_TOOL" ]; then
+  if [ "$DRY" = 1 ]; then "$REPO_TOOL" check --quiet >/dev/null 2>&1 && ok "[sunshine] repository OK" || { act "run sunshine-repo ensure (repository order, key)"; }
+  elif "$REPO_TOOL" ensure --quiet >$TMPD/sunshine-converge-repo.log 2>&1; then
+    [ "$(conf_sum)" != "$before" ] && did "repositories set up by sunshine-repo (order: ... chaotic-aur, [sunshine] last)" || ok "[sunshine] repository in order"
+  else need "sunshine-repo ensure failed: $(tail -n1 $TMPD/sunshine-converge-repo.log | cut -c1-140)"; return; fi
+else
+  if grep -q '^\[sunshine\]' "$CONF"; then
+    cur=$(awk '/^\[sunshine\]/{f=1;next} /^\[/{f=0} f&&/^Server/{print $3;exit}' "$CONF")
+    if [ "$cur" = "$REPO_URL" ]; then ok "[sunshine] points at $cur"
+    else act "point [sunshine] at $REPO_URL" && { cp -a "$CONF" "$CONF.pre-sunshine"
+      sed -i "/^\[sunshine\]/,/^\[/{s|^Server\s*=.*|Server = $REPO_URL|}" "$CONF"; did "[sunshine] repository updated"; }; fi
+  else act "add the [sunshine] repository (last)" && { cp -a "$CONF" "$CONF.pre-sunshine"
+    printf '\n[sunshine]\nSigLevel = PackageRequired DatabaseOptional\nServer = %s\n' "$REPO_URL" >> "$CONF"; did "[sunshine] repository added"; }; fi
+  if grep -q '^\[sunshine\]' "$CONF" && sed -n '/^\[sunshine\]/,/^\[[^s]/p' "$CONF" | grep -qE '^SigLevel.*TrustAll'; then
+    act "require signatures from [sunshine]" && { sed -i "/^\[sunshine\]/,/^\[/{s|^SigLevel[[:space:]]*=.*|SigLevel = PackageRequired DatabaseOptional|}" "$CONF"; did "[sunshine] now requires signed packages"; }
+  fi
+  if grep -q '^\[sunshine\]' "$CONF" && ! sunshine_last; then
+    act "move [sunshine] behind every other repository" && { cp -a "$CONF" "$CONF.pre-sunshine"; move_sunshine_last; did "[sunshine] is now the last repository"; }; fi
 fi
 if [ "$DRY" = 0 ]; then
-  if ! $PAC -Sy >/tmp/sunshine-converge-sy.log 2>&1; then need "cannot reach the repositories: $(grep -m1 -i 'error' /tmp/sunshine-converge-sy.log | cut -c1-120)"; return; fi
+  sync_dbs || return
   pacman -Sl sunshine 2>/dev/null | grep -q sunshine-base || { need "the [sunshine] repository has no sunshine-base (is $REPO_URL right?)"; return; }
   ok "repositories reachable"
 fi
@@ -110,16 +212,21 @@ fi
 log "3. Up to date, and Sunshine's base"
 if [ "$DRY" = 0 ] && [ -n "$(pacman -Qu 2>/dev/null | head -1)" ]; then
   # a package installed on top of a half-upgraded system is the classic way to break Arch: upgrade first
-  if $PAC -Su >/tmp/sunshine-converge-su.log 2>&1; then did "system upgraded"; else need "system upgrade failed: $(grep -m1 -i 'error' /tmp/sunshine-converge-su.log | cut -c1-120)"; return; fi
+  if $PAC -Su >$TMPD/sunshine-converge-su.log 2>&1; then did "system upgraded"; else need "system upgrade failed: $(grep -m1 -i 'error' $TMPD/sunshine-converge-su.log | cut -c1-120)"; return; fi
 else ok "system is up to date"; fi
 if pacman -Qq sunshine-base >/dev/null 2>&1; then ok "sunshine-base installed ($(pacman -Q sunshine-base | cut -d' ' -f2))"
-else act "install sunshine-base" && { if $PAC -S --needed sunshine-base >/tmp/sunshine-converge-b.log 2>&1; then did "sunshine-base installed"
-  else need "sunshine-base: $(grep -m1 -iE 'error|conflict' /tmp/sunshine-converge-b.log | cut -c1-140)"; return; fi; }; fi
-# the repository is signed and must be first: sunshine-base brings the key and the tool that sets this (and adds Chaotic-AUR)
-[ -x /usr/bin/sunshine-repo ] && /usr/bin/sunshine-repo ensure --quiet >/dev/null 2>&1
+else act "install sunshine-base" && { if $PAC -S --needed sunshine-base >$TMPD/sunshine-converge-b.log 2>&1; then did "sunshine-base installed"
+  else need "sunshine-base: $(grep -m1 -iE 'error|conflict' $TMPD/sunshine-converge-b.log | cut -c1-140)"; return; fi; }; fi
+# sunshine-base (now installed) brings sunshine-repo: it keeps the order (multilib, chaotic-aur, optional ones, [sunshine] last)
+if [ "$DRY" = 0 ] && [ -x "$REPO_TOOL" ]; then
+  before=$(conf_sum)
+  if "$REPO_TOOL" ensure --quiet >$TMPD/sunshine-converge-repo.log 2>&1; then
+    if [ "$(conf_sum)" != "$before" ]; then did "repositories completed by sunshine-repo (multilib, chaotic-aur, [sunshine] last)"; sync_dbs || return; fi
+  else need "sunshine-repo ensure failed: $(tail -n1 $TMPD/sunshine-converge-repo.log | cut -c1-140)"; return; fi
+fi
 
 log "4. Sunshine packages"
-LISTS=/usr/share/sunshine/package-lists
+LISTS=${SUNSHINE_PACKAGE_LISTS:-$ROOT/usr/share/sunshine/package-lists}
 want=(); [ -f $LISTS/desktop.txt ] && want+=("$LISTS/desktop.txt"); [ "$HYPR" = 1 ] && [ -f $LISTS/hyprland.txt ] && want+=("$LISTS/hyprland.txt")
 skipped=$STATE/converge-skipped; touch "$skipped" 2>/dev/null
 if [ ${#want[@]} -gt 0 ]; then
@@ -131,20 +238,78 @@ if [ ${#want[@]} -gt 0 ]; then
     n=0; for p in "${missing[@]}"; do n=$((n+1)); done_=0
       for try in 1 2 3; do
         [ $try = 3 ] && $PAC -Sy >/dev/null 2>&1
-        if $PAC -S --needed "$p" >/tmp/sunshine-converge-p.log 2>&1; then done_=1; break; fi; sleep 2; done
+        if $PAC -S --needed "$p" >$TMPD/sunshine-converge-p.log 2>&1; then done_=1; break; fi; sleep 2; done
       if [ $done_ = 1 ]; then printf '    [%d/%d] %s\n' "$n" "${#missing[@]}" "$p"
-      else printf '    [%d/%d] %s skipped: %s\n' "$n" "${#missing[@]}" "$p" "$(grep -m1 -iE 'error|conflict|not found' /tmp/sunshine-converge-p.log | cut -c1-90)"; echo "$p" >> "$skipped"; fi
+      else printf '    [%d/%d] %s skipped: %s\n' "$n" "${#missing[@]}" "$p" "$(grep -m1 -iE 'error|conflict|not found' $TMPD/sunshine-converge-p.log | cut -c1-90)"; echo "$p" >> "$skipped"; fi
     done; did "packages installed (skipped ones are listed in $skipped)"
   fi
 fi
 if [ "$HYPR" = 1 ]; then
   if ! pacman -Qq sunshine-payload >/dev/null 2>&1; then
-    act "install sunshine-payload" && { if $PAC -S --needed sunshine-payload >/tmp/sunshine-converge-pl.log 2>&1; then did "sunshine-payload installed"; else need "sunshine-payload: $(grep -m1 -i error /tmp/sunshine-converge-pl.log | cut -c1-120)"; fi; }
+    act "install sunshine-payload" && { if $PAC -S --needed sunshine-payload >$TMPD/sunshine-converge-pl.log 2>&1; then did "sunshine-payload installed"; else need "sunshine-payload: $(grep -m1 -i error $TMPD/sunshine-converge-pl.log | cut -c1-120)"; fi; }
   fi
   if pacman -Qq sunshine-payload >/dev/null 2>&1; then
     have=$(cat $STATE/payload-version 2>/dev/null); wantv=$(pacman -Q sunshine-payload | cut -d' ' -f2)
     if [ "$have" = "$wantv" ]; then ok "Hyprland payload applied ($wantv)"
     else act "apply the Hyprland payload ($wantv)" && { if /usr/bin/sunshine-payload-apply; then echo "$wantv" > $STATE/payload-version; did "Hyprland payload applied"; else need "applying the payload failed (see /var/log/sunshine/payload-apply.log)"; fi; }; fi
+  fi
+fi
+
+log "4b. Old sunshine-app-* wrapper packages"
+# Apps are their upstream packages now. A wrapper is a package named sunshine-app-<id> (the old naming) that ships no program of its own: it only
+# depended on the upstream packages. Those stay (marked as explicitly installed so nothing sweeps them away); only the wrapper goes,
+# with -Rdd because the wrapper is what depended on them, not the other way round. Nothing that is not named sunshine-app-* is ever removed.
+mapfile -t wrappers < <(pacman -Qq 2>/dev/null | grep -E '^sunshine-app-[a-z0-9][a-z0-9._+-]*$')
+if [ ${#wrappers[@]} -eq 0 ]; then ok "no sunshine-app-* wrapper packages"
+else
+  for w in "${wrappers[@]}"; do
+    deps=$(pacman -Qi "$w" 2>/dev/null | sed -n 's/^Depends On *: *//p' | head -n1)
+    keep=(); for d in $deps; do d=${d%%[<>=]*}; [ "$d" = None ] || [ "${d#sunshine-app-}" != "$d" ] || keep+=("$d"); done
+    if act "replace $w (keeps ${keep[*]:-nothing})"; then
+      # a wrapper ships no executable of its own: anything else under that name is left alone
+      if pacman -Ql "$w" 2>/dev/null | awk '{print $2}' | grep -qE '^/usr/s?bin/[^/]+$'; then
+        need "$w ships programs of its own: left installed"; continue; fi
+      installed=(); for d in "${keep[@]}"; do pacman -Qq "$d" >/dev/null 2>&1 && installed+=("$d"); done
+      [ ${#installed[@]} -gt 0 ] && pacman -D --asexplicit "${installed[@]}" >/dev/null 2>&1
+      if $PAC -Rdd "$w" >$TMPD/sunshine-converge-rm.log 2>&1; then did "$w replaced by its upstream packages (${installed[*]:-none})"
+      else need "could not remove the wrapper $w: $(grep -m1 -i error $TMPD/sunshine-converge-rm.log | cut -c1-100)"; fi
+    fi
+  done
+fi
+
+if [ -n "$REPOS" ]; then
+  log "4c. Optional repositories ($REPOS)"
+  if [ "$DRY" = 0 ] && [ ! -x "$REPOS_TOOL" ]; then need "sunshine-repos is missing (it ships with sunshine-base)"
+  else
+    for r in ${REPOS//,/ }; do
+      if act "enable the optional repository $r (sunshine-repos enable $r)"; then
+        if out=$("$REPOS_TOOL" enable "$r" 2>&1); then
+          case "$out" in *"already enabled"*|*"always enabled"*) ok "$r already enabled";; *) did "$r enabled: $(printf '%s' "$out" | tail -n1)";; esac
+        else need "$r: $(printf '%s' "$out" | tail -n1)"; fi
+      fi
+    done
+    # [sunshine] stays last, whatever was added
+    if [ "$DRY" = 0 ] && [ -x "$REPO_TOOL" ]; then
+      "$REPO_TOOL" check --quiet >/dev/null 2>&1 || { "$REPO_TOOL" ensure --quiet >/dev/null 2>&1 && did "[sunshine] moved back to the end" || need "[sunshine] is not the last repository"; }
+    fi
+  fi
+fi
+
+if [ -n "$SUN" ]; then
+  log "4d. Sun $SUN${MOONS:+ with moons $MOONS}"
+  if [ "$DRY" = 0 ] && [ ! -x "$FLAVOR_TOOL" ]; then
+    act "install sunshine-starmap (sunshine-flavor)" && { $PAC -S --needed sunshine-starmap >$TMPD/sunshine-converge-sm.log 2>&1 && did "sunshine-starmap installed" \
+      || { need "sunshine-starmap: $(grep -m1 -iE 'error|conflict' $TMPD/sunshine-converge-sm.log | cut -c1-120)"; }; }
+  fi
+  if [ "$DRY" = 0 ] && [ -x "$FLAVOR_TOOL" ] && ! msg=$(validate_choices); then need "$msg"   # the live data is stricter than the fallback list
+  elif [ "$DRY" = 1 ] || [ -x "$FLAVOR_TOOL" ]; then
+    want_moons=$(printf '%s\n' ${MOONS//,/ } | sort -u | grep . | tr '\n' ' ')
+    have_sun=$(cat "$STATE/flavor" 2>/dev/null); have_moons=$(sort -u "$STATE/moons" 2>/dev/null | grep . | tr '\n' ' ')
+    if [ "$have_sun" = "$SUN" ] && [ "$have_moons" = "$want_moons" ]; then ok "sun $SUN${MOONS:+ with moons $MOONS} already applied"
+    elif act "sunshine-flavor apply $SUN${MOONS:+ --moons $MOONS} --online"; then
+      if out=$("$FLAVOR_TOOL" apply "$SUN" ${MOONS:+--moons "$MOONS"} --online 2>&1); then did "sun $SUN applied${MOONS:+ with moons $MOONS}"
+      else need "sunshine-flavor: $(printf '%s' "$out" | tail -n1)"; fi
+    fi
   fi
 fi
 
