@@ -20,6 +20,13 @@ The release can be older than the recipes in this branch: a recipe change reache
 The release `repo` belongs to systems installed with the earlier key. It stays as it is; those systems move over
 through one transition update published there (`scripts/publish-transition.sh`, on the machine with the old key).
 
+## Packaging policy
+
+Upstream-first: packages that exist upstream keep their upstream names, `sunshine-*` is only for Sunshine-specific tools, and `[sunshine]`
+is the last repository in `pacman.conf` (after core, extra, multilib and chaotic-aur). The old `sunshine-app-*` wrapper packages are gone:
+an app is its upstream package (the app catalogue of SunshineOS says which). Editions and moons (`sunshine-edition-*`, `sunshine-moon-*`),
+the star map and the other packages built by the ISO build (`SunshineOS/repo`) are added to the repository by `scripts/build-repo.sh`.
+
 ## Releasing
 
 ```sh

@@ -1,5 +1,0 @@
-{
- "id": "kernel-zen",
- "name": "Linux Zen kernel",
- "setup": "kernel-menu"
-}

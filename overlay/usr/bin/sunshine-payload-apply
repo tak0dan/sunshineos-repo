@@ -14,7 +14,6 @@ echo "== payload apply $(date)"
 rsync -rltH --no-perms --no-owner --no-group --keep-dirlinks --backup --suffix=.pre-sunshine "$PAY/" / || echo "WARN: payload copy reported errors"
 groupadd -f i2c; groupadd -f input
 command -v dconf >/dev/null && dconf update >/dev/null 2>&1
-[ -x /usr/bin/sunshine-fastfetch-patch ] && /usr/bin/sunshine-fastfetch-patch || true
 # existing users get the dotfiles they do not have yet (never overwritten)
 while IFS=: read -r name _ uid gid _ home shell; do
   [ "$uid" -ge 1000 ] && [ "$uid" -lt 60000 ] && [ -d "$home" ] || continue

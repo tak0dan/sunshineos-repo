@@ -1,5 +1,0 @@
-{
- "id": "kernel-lts",
- "name": "Linux LTS kernel",
- "setup": "kernel-menu"
-}

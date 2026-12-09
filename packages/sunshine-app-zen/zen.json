@@ -1,7 +1,0 @@
-{
- "id": "zen",
- "name": "Zen Browser",
- "aur": [
-  "zen-browser-bin"
- ]
-}
