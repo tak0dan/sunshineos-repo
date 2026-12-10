@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # The files that must repeat the addresses or the key of sunshine-keyring still agree with it, and nothing active still
 # names the retired key or the old releases. usage: scripts/check-channels.sh [SUNSHINEOS_CHECKOUT]
+# With a SunshineOS checkout, its copies of the sunshine-keyring and repo-keys recipes must match those two repositories
+# (SUNSHINE_KEYRING_SRC and SUNSHINE_REPO_KEYS_SRC; repo-keys defaults to ../repo-keys).
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/channel-env.sh"
@@ -11,9 +13,6 @@ repo_url=$(channel SUNSHINE_REPO_URL); key=$(pinned_keys | head -n 1)
 conv_key=$(sed -n 's/^REPO_KEY=//p' "$repo/overlay/usr/bin/sunshine-converge")
 pinned_keys | grep -qx "$conv_key" || bad "sunshine-converge: REPO_KEY is not pinned"
 grep -qx "Server = $repo_url" "$repo/README.md" || bad "README.md: Server line differs from channels.conf"
-for p in repo-keys sunshine-keyring; do [ -f "$repo/packages/$p/PKGBUILD" ] || bad "packages/$p/PKGBUILD is missing"; done
-cmp -s "$repo/packages/sunshine-keyring/PKGBUILD" "$SUNSHINE_KEYRING_SRC/PKGBUILD" || bad "packages/sunshine-keyring/PKGBUILD differs from the sunshine-keyring checkout"
-cmp -s "$repo/packages/sunshine-keyring/sunshine-keyring.install" "$SUNSHINE_KEYRING_SRC/sunshine-keyring.install" || bad "sunshine-keyring.install differs from the checkout"
 # the retired key and the old releases may only be named by the transition release (and in documents)
 stale='2FEC611A7F97ED9A37294C90D16F3BE763A4B6BE|8253720323C575207CC781B5DB345EF676CCD13D|releases/download/(repo|tools)([^-A-Za-z0-9]|$)'
 scan() { git -C "$1" grep -nIE "$stale" -- "${@:2}" 2>/dev/null; }
@@ -22,13 +21,18 @@ hits=$(scan "$repo" overlay scripts packages bootstrap.sh ':!scripts/publish-tra
 $hits"
 if [ -n "$src" ]; then
   [ "$(awk '/^\[sunshine\]/{f=1;next} /^\[/{f=0} f&&/^Server/{print $3}' "$src/profile/airootfs/etc/pacman.conf")" = "$repo_url" ] || bad "profile/airootfs/etc/pacman.conf: [sunshine] Server differs from channels.conf"
-  hits=$(scan "$src" overlay profile tools test pkgs build.sh make-iso.sh sunshineos-wsl-build.sh)
+  # the update engine's own tests and its rotation record name the old keys as history, not as trust
+  hits=$(scan "$src" overlay profile tools test pkgs build.sh make-iso.sh sunshineos-wsl-build.sh ':!pkgs/*/engine/tests/*' ':!pkgs/*/engine/bootstrap-rust/ROTATION.md' ':!pkgs/*/engine/bootstrap-rust/src/gpg.rs')
   [ -z "$hits" ] || bad "retired key or old release still named in SunshineOS:
 $hits"
   extra=$(git -C "$src" ls-files overlay profile | grep -E '(pacman/keyrings/sunshine|sunshine/trust/|repo-keys/|sunshine/channels\.conf)')
   [ -z "$extra" ] || bad "SunshineOS carries its own copy of trust files (they belong to sunshine-keyring): $extra"
+  : "${SUNSHINE_REPO_KEYS_SRC:=$repo/../repo-keys}"
+  same() { cmp -s "$src/pkgs/$1" "$2" || bad "SunshineOS pkgs/$1 differs from $2 (or one of them is missing)"; }
+  same sunshine-keyring/PKGBUILD "$SUNSHINE_KEYRING_SRC/PKGBUILD"
+  same sunshine-keyring/sunshine-keyring.install "$SUNSHINE_KEYRING_SRC/sunshine-keyring.install"
+  same repo-keys/PKGBUILD "$SUNSHINE_REPO_KEYS_SRC/PKGBUILD"
   for p in repo-keys sunshine-keyring; do
-    cmp -s "$src/pkgs/$p/PKGBUILD" "$repo/packages/$p/PKGBUILD" || bad "SunshineOS pkgs/$p/PKGBUILD differs"
     grep -qx "$p" "$src/profile/packages.x86_64" || bad "profile/packages.x86_64 lacks $p"
   done
 fi

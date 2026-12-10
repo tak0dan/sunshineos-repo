@@ -37,7 +37,7 @@ scripts/publish.sh dist/repo-2026                               # the repository
 ```
 
 The release scripts read addresses, pins and public keys from a checkout of `sunshine-keyring`
-(`SUNSHINE_KEYRING_SRC`, default `../../newpkgs/sunshine-keyring`). `scripts/check-channels.sh` checks that the
+(`SUNSHINE_KEYRING_SRC`, default `../../newpkgs/sunshine-keyring`; for `check-channels.sh` also a `repo-keys` checkout, `SUNSHINE_REPO_KEYS_SRC`, default `../repo-keys`). `scripts/check-channels.sh` checks that the
 few files that must repeat those values still agree.
 
 pacman follows the release redirects, so `pacman -Sy sunshine-base` works like with any other repository.
