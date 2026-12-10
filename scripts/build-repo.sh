@@ -15,7 +15,7 @@ docker run --rm --network host -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -v 
   set -e
   id builder &>/dev/null || useradd -m builder
   mkdir -p /build && chown builder /build
-  if [ -d /packages/sunshine-update ] && ! command -v cargo >/dev/null 2>&1; then
+  if ! command -v cargo >/dev/null 2>&1; then
     pacman -Syu --noconfirm --needed rust >/dev/null
   fi
   pacman -S --needed --noconfirm python-pillow gtk4 libadwaita >/dev/null   # the theme package tests need Pillow; windfall compiles against GTK4
