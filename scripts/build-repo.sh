@@ -11,7 +11,7 @@ scripts/gen-lists.sh "$SRC" >/dev/null
 scripts/stage-src.sh "$SRC"
 chmod -R a+rX packages "$SRC/repo" 2>/dev/null || true
 docker run --rm --network host -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -v "$PWD/packages:/packages:ro" -v "$OUT:/out" -v "$SRC/repo:/aur:ro" -v "$PWD/scripts:/scripts:ro" \
-  sunshineos-builder bash -c '
+  "${SUNSHINE_BUILDER:-sunshineos-builder}" bash -c '
   set -e
   id builder &>/dev/null || useradd -m builder
   mkdir -p /build && chown builder /build
