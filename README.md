@@ -29,11 +29,14 @@ the star map and the other packages built by the ISO build (`SunshineOS/repo`) a
 
 ## Releasing
 
+The next package set uses the separate `repo-2026c` channel and the 2026-C key.
+Old private keys are unavailable; keep the published `repo`, `repo-2026`, and
+`tools-2026` channels untouched. Follow [the initial C publication procedure](docs/TRANSITION-2026C.md):
+
 ```sh
-scripts/build-repo.sh /path/to/SunshineOS                       # out/repo, unsigned
-scripts/release-channels.sh --key-dir KEYDIR --src /path/to/SunshineOS --out dist
-scripts/publish.sh dist/repo-2026                               # the repository
-/path/to/SunshineOS/tools/publish-tools.sh --publish dist/tools-2026
+SUNSHINE_KEYRING_SRC=/path/to/sunshine-keyring scripts/publish-2026c.sh \
+  --key-dir KEYDIR --packages /path/to/reviewed/staging --out NEW_EMPTY_DIR
+# Add --publish only on the signing host to publish a new draft and make it visible last.
 ```
 
 The release scripts read addresses, pins and public keys from a checkout of `sunshine-keyring`
