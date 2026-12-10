@@ -212,20 +212,44 @@ class Converge(unittest.TestCase):
 
     # ---- wrappers
     def test_wrapper_packages_are_replaced_and_nothing_else_is_removed(self):
-        (self.fake / "installed").write_text("bash\nsunshine-app-firefox\nsunshine-app-zen\nfirefox\nzen-browser-bin\nsunshine-appliance\nsteam\n")
+        desktop_wrappers = {
+            "cinnamon": "cinnamon nemo gnome-terminal sunshine-base",
+            "gnome": "gnome-shell gnome-session nautilus sunshine-base",
+            "i3": "i3-wm i3status dmenu sunshine-base",
+            "lxqt": "lxqt-session lxqt-panel openbox sunshine-base",
+            "mate": "mate-desktop mate-session-manager caja sunshine-base",
+            "sway": "sway waybar foot sunshine-base",
+            "xfce": "xfce4-session xfce4-panel thunar sunshine-base",
+        }
+        wrappers = [f"sunshine-app-desktop-{name}" for name in desktop_wrappers]
+        (self.fake / "installed").write_text("\n".join([
+            "bash", "sunshine-app-firefox", "sunshine-app-zen", *wrappers,
+            "firefox", "zen-browser-bin", "sunshine-appliance", "steam",
+            *{dep for deps in desktop_wrappers.values() for dep in deps.split()},
+        ]) + "\n")
         (self.fake / "deps/sunshine-app-firefox").write_text("firefox>=100  sunshine-base\n")
         (self.fake / "deps/sunshine-app-zen").write_text("zen-browser-bin\n")
+        for name, deps in desktop_wrappers.items():
+            (self.fake / f"deps/sunshine-app-desktop-{name}").write_text(deps + "\n")
         (self.fake / "files/sunshine-app-zen").write_text("/usr/bin/zen-own\n")        # ships a program of its own: not a wrapper
         r = self.run_converge()
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         inst = self.installed()
-        self.assertNotIn("sunshine-app-firefox", inst)
+        for wrapper in ["sunshine-app-firefox", *wrappers]:
+            self.assertNotIn(wrapper, inst)
+            self.assertIn(f"pacman -Rdd {wrapper}", self.calls())
         self.assertIn("sunshine-app-zen", inst)
         for keep in ("firefox", "zen-browser-bin", "sunshine-appliance", "steam", "bash"):
             self.assertIn(keep, inst)
         self.assertIn("pacman -Rdd sunshine-app-firefox", self.calls())
         self.assertNotIn("-Rdd sunshine-app-zen", self.calls())
         self.assertIn("-D --asexplicit firefox", self.calls())
+        explicit_lines = [line.split("pacman ", 1)[1] for line in self.calls().splitlines()
+                          if "pacman -D --asexplicit " in line]
+        for deps in desktop_wrappers.values():
+            for package in deps.split():
+                self.assertIn(package, inst)
+                self.assertTrue(any(package in line.split()[2:] for line in explicit_lines), package)
 
     def test_wrapper_removal_is_idempotent_and_dry_run_changes_nothing(self):
         (self.fake / "installed").write_text("bash\nsunshine-app-firefox\nfirefox\n")
