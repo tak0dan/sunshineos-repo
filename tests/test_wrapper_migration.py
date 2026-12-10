@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Safety decisions use pacman's actual local-database format, without invoking pacman."""
+import importlib.machinery
+import importlib.util
+import pathlib
+import tempfile
+import unittest
+
+HELPER = pathlib.Path(__file__).resolve().parents[1] / 'overlay/usr/lib/sunshine/migrate-wrappers'
+
+
+def load_helper():
+    loader = importlib.machinery.SourceFileLoader('migration', str(HELPER))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+class Migration(unittest.TestCase):
+    def setUp(self):
+        self.m = load_helper()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.db = pathlib.Path(self.tmp.name)
+
+    def pkg(self, name, version='1-1', depends=(), provides=(), files=()):
+        path = self.db / f'{name}-{version}'
+        path.mkdir()
+        fields = {'NAME': [name], 'VERSION': [version], 'DEPENDS': depends, 'PROVIDES': provides}
+        (path / 'desc').write_text(''.join(f'%{key}%\n' + '\n'.join(values) + '\n\n' for key, values in fields.items()))
+        (path / 'files').write_text('%FILES%\n' + '\n'.join(files) + '\n\n')
+
+    def test_selects_all_seven_legacy_desktop_markers_and_keeps_dependencies(self):
+        self.pkg('sunshine-base')
+        for name in ('cinnamon', 'gnome', 'i3', 'lxqt', 'mate', 'sway', 'xfce'):
+            self.pkg(name + '-session')
+            wrapper = 'sunshine-app-desktop-' + name
+            self.pkg(wrapper, depends=(name + '-session', 'sunshine-base'),
+                     files=('usr/', 'usr/share/sunshine/apps.d/desktop-' + name + '.json'))
+        wrappers, keep, blocked = self.m.plan(self.db)
+        self.assertEqual(len(wrappers), 7)
+        self.assertEqual(set(keep), {'sunshine-base', *(name + '-session' for name in ('cinnamon', 'gnome', 'i3', 'lxqt', 'mate', 'sway', 'xfce'))})
+        self.assertEqual(blocked, [])
+
+    def test_retains_installed_provider_for_virtual_dependency(self):
+        self.pkg('actual-browser', provides=('web-browser',))
+        self.pkg('sunshine-app-browser', depends=('web-browser',))
+        self.assertEqual(self.m.plan(self.db), (['sunshine-app-browser'], ['actual-browser'], []))
+
+    def test_payload_and_missing_dependencies_are_never_removed(self):
+        self.pkg('sunshine-app-owned', files=('usr/lib/owned/helper',))
+        self.pkg('sunshine-app-missing', depends=('absent',))
+        wrappers, keep, blocked = self.m.plan(self.db)
+        self.assertEqual(wrappers, [])
+        self.assertEqual(keep, [])
+        self.assertEqual(len(blocked), 2)
+
+    def test_unrelated_package_and_nested_wrappers(self):
+        self.pkg('upstream')
+        self.pkg('sunshine-appliance', files=('usr/bin/appliance',))
+        self.pkg('sunshine-app-a', depends=('sunshine-app-b',))
+        self.pkg('sunshine-app-b', depends=('upstream',))
+        wrappers, keep, blocked = self.m.plan(self.db)
+        self.assertEqual(wrappers, ['sunshine-app-a', 'sunshine-app-b'])
+        self.assertEqual(keep, ['upstream'])
+        self.assertEqual(blocked, [])
+
+    def test_package_with_install_scripts_is_not_a_declarative_wrapper(self):
+        self.pkg('sunshine-app-custom')
+        (self.db / 'sunshine-app-custom-1-1/install').write_text('post_remove() { :; }')
+        self.assertEqual(self.m.plan(self.db)[0], [])
+        self.assertTrue(self.m.plan(self.db)[2])
+
+    def test_missing_file_manifest_fails_closed(self):
+        self.pkg('sunshine-app-a')
+        (self.db / 'sunshine-app-a-1-1/files').unlink()
+        self.assertEqual(self.m.plan(self.db)[0], [])
+        self.assertTrue(self.m.plan(self.db)[2])
+
+
+if __name__ == '__main__':
+    unittest.main()

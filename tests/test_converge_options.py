@@ -211,56 +211,28 @@ class Converge(unittest.TestCase):
         self.assertIn("key check failed", r.stdout)
 
     # ---- wrappers
-    def test_wrapper_packages_are_replaced_and_nothing_else_is_removed(self):
-        desktop_wrappers = {
-            "cinnamon": "cinnamon nemo gnome-terminal sunshine-base",
-            "gnome": "gnome-shell gnome-session nautilus sunshine-base",
-            "i3": "i3-wm i3status dmenu sunshine-base",
-            "lxqt": "lxqt-session lxqt-panel openbox sunshine-base",
-            "mate": "mate-desktop mate-session-manager caja sunshine-base",
-            "sway": "sway waybar foot sunshine-base",
-            "xfce": "xfce4-session xfce4-panel thunar sunshine-base",
-        }
-        wrappers = [f"sunshine-app-desktop-{name}" for name in desktop_wrappers]
-        (self.fake / "installed").write_text("\n".join([
-            "bash", "sunshine-app-firefox", "sunshine-app-zen", *wrappers,
-            "firefox", "zen-browser-bin", "sunshine-appliance", "steam",
-            *{dep for deps in desktop_wrappers.values() for dep in deps.split()},
-        ]) + "\n")
-        (self.fake / "deps/sunshine-app-firefox").write_text("firefox>=100  sunshine-base\n")
-        (self.fake / "deps/sunshine-app-zen").write_text("zen-browser-bin\n")
-        for name, deps in desktop_wrappers.items():
-            (self.fake / f"deps/sunshine-app-desktop-{name}").write_text(deps + "\n")
-        (self.fake / "files/sunshine-app-zen").write_text("/usr/bin/zen-own\n")        # ships a program of its own: not a wrapper
-        r = self.run_converge()
+    def test_wrapper_migration_delegates_to_shared_helper_and_reports_failure(self):
+        (self.fake / "installed").write_text("bash\nsunshine-app-desktop-gnome\n")
+        helper = self.bin / "migrate-wrappers"
+        self.script(helper, '#!/bin/sh\necho migration >> "$FAKE/calls"\nexit 1\n')
+        self.env["SUNSHINE_WRAPPER_MIGRATOR"] = str(helper)
+        r = self.run_converge(loop=False)
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-        inst = self.installed()
-        for wrapper in ["sunshine-app-firefox", *wrappers]:
-            self.assertNotIn(wrapper, inst)
-            self.assertIn(f"pacman -Rdd {wrapper}", self.calls())
-        self.assertIn("sunshine-app-zen", inst)
-        for keep in ("firefox", "zen-browser-bin", "sunshine-appliance", "steam", "bash"):
-            self.assertIn(keep, inst)
-        self.assertIn("pacman -Rdd sunshine-app-firefox", self.calls())
-        self.assertNotIn("-Rdd sunshine-app-zen", self.calls())
-        self.assertIn("-D --asexplicit firefox", self.calls())
-        explicit_lines = [line.split("pacman ", 1)[1] for line in self.calls().splitlines()
-                          if "pacman -D --asexplicit " in line]
-        for deps in desktop_wrappers.values():
-            for package in deps.split():
-                self.assertIn(package, inst)
-                self.assertTrue(any(package in line.split()[2:] for line in explicit_lines), package)
+        self.assertIn("migration stopped safely", r.stdout)
+        self.assertIn("migration", self.calls())
+        self.assertNotIn("-Rdd", self.calls())
+        self.assertIn("sunshine-app-desktop-gnome", self.installed())
 
-    def test_wrapper_removal_is_idempotent_and_dry_run_changes_nothing(self):
+    def test_wrapper_migration_dry_run_changes_nothing(self):
         (self.fake / "installed").write_text("bash\nsunshine-app-firefox\nfirefox\n")
-        (self.fake / "deps/sunshine-app-firefox").write_text("firefox\n")
+        helper = self.bin / "migrate-wrappers"
+        self.script(helper, '#!/bin/sh\necho migration >> "$FAKE/calls"\nexit 0\n')
+        self.env["SUNSHINE_WRAPPER_MIGRATOR"] = str(helper)
         r = self.run_converge("--dry-run", loop=False)
-        self.assertIn("would: replace sunshine-app-firefox", r.stdout)
+        self.assertIn("would: migrate obsolete wrappers", r.stdout)
         self.assertIn("sunshine-app-firefox", self.installed())
         self.assertEqual(self.conf.read_text(), CONF)
-        self.assertNotIn("-Rdd", self.calls())
-        self.assertEqual(self.run_converge().returncode, 0)
-        self.assertEqual(self.run_converge(loop=False).returncode, 0)
+        self.assertNotIn("migration", self.calls())
 
     # ---- suns and moons
     def test_sun_and_moons_are_applied_after_the_base_online(self):

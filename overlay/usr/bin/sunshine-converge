@@ -256,25 +256,18 @@ if [ "$HYPR" = 1 ]; then
 fi
 
 log "4b. Old sunshine-app-* wrapper packages"
-# Apps are their upstream packages now. A wrapper is a package named sunshine-app-<id> (the old naming) that ships no program of its own: it only
-# depended on the upstream packages. Those stay (marked as explicitly installed so nothing sweeps them away); only the wrapper goes,
-# with -Rdd because the wrapper is what depended on them, not the other way round. Nothing that is not named sunshine-app-* is ever removed.
+# The shared helper is also run before Sunshine updates, and queued after a
+# sunshine-base upgrade. It preserves installed providers and uses normal removal
+# dependency checks, so unrelated packages cannot be left with broken dependencies.
 mapfile -t wrappers < <(pacman -Qq 2>/dev/null | grep -E '^sunshine-app-[a-z0-9][a-z0-9._+-]*$')
 if [ ${#wrappers[@]} -eq 0 ]; then ok "no sunshine-app-* wrapper packages"
 else
-  for w in "${wrappers[@]}"; do
-    deps=$(pacman -Qi "$w" 2>/dev/null | sed -n 's/^Depends On *: *//p' | head -n1)
-    keep=(); for d in $deps; do d=${d%%[<>=]*}; [ "$d" = None ] || [ "${d#sunshine-app-}" != "$d" ] || keep+=("$d"); done
-    if act "replace $w (keeps ${keep[*]:-nothing})"; then
-      # a wrapper ships no executable of its own: anything else under that name is left alone
-      if pacman -Ql "$w" 2>/dev/null | awk '{print $2}' | grep -qE '^/usr/s?bin/[^/]+$'; then
-        need "$w ships programs of its own: left installed"; continue; fi
-      installed=(); for d in "${keep[@]}"; do pacman -Qq "$d" >/dev/null 2>&1 && installed+=("$d"); done
-      [ ${#installed[@]} -gt 0 ] && pacman -D --asexplicit "${installed[@]}" >/dev/null 2>&1
-      if $PAC -Rdd "$w" >$TMPD/sunshine-converge-rm.log 2>&1; then did "$w replaced by its upstream packages (${installed[*]:-none})"
-      else need "could not remove the wrapper $w: $(grep -m1 -i error $TMPD/sunshine-converge-rm.log | cut -c1-100)"; fi
-    fi
-  done
+  migrator=${SUNSHINE_WRAPPER_MIGRATOR:-/usr/lib/sunshine/migrate-wrappers}
+  if act "migrate obsolete wrappers (${wrappers[*]})"; then
+    if [ ! -x "$migrator" ]; then need "wrapper migration helper missing: update sunshine-base"
+    elif "$migrator"; then did "obsolete wrappers replaced by their installed upstream packages"
+    else need "wrapper migration stopped safely; inspect the message above"; fi
+  fi
 fi
 
 if [ -n "$REPOS" ]; then

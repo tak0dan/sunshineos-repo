@@ -1,0 +1,11 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = sunshine-base
+Target = sunshine-app-*
+
+[Action]
+Description = Queuing obsolete app wrapper migration after pacman unlocks...
+When = PostTransaction
+Exec = /usr/lib/sunshine/migrate-wrappers --queue

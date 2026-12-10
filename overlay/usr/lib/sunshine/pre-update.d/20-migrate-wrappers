@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Outside pacman: remove obsolete wrappers before the next update's resolver runs.
+exec /usr/lib/sunshine/migrate-wrappers

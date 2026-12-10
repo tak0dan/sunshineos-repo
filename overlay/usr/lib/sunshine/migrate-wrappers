@@ -1,0 +1,142 @@
+#!/usr/bin/python3 -I
+"""Remove obsolete declarative wrappers after retaining their installed dependencies.
+
+The ALPM hook only queues work: a second pacman cannot run while that transaction
+holds db.lck. The service waits for the lock; Sunshine updaters also run this helper
+before their next transaction. No key, channel, repository or user file is changed.
+"""
+import argparse
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import time
+
+WRAPPER = re.compile(r'^sunshine-app-[a-z0-9][a-z0-9._+-]*$')
+DEPENDENCY = re.compile(r'^([^<>=]+)(>=|<=|=|>|<)?(.*)$')
+PENDING = pathlib.Path('/var/lib/sunshine/wrapper-migration-pending')
+
+
+def fields(path):
+    result, key = {}, None
+    for line in path.read_text().splitlines():
+        if line.startswith('%') and line.endswith('%'):
+            key = line[1:-1]
+            result[key] = []
+        elif line and key:
+            result[key].append(line)
+    return result
+
+
+def satisfies(request, offered, version):
+    name, op, wanted = DEPENDENCY.fullmatch(request).groups()
+    supplied, _, provided = DEPENDENCY.fullmatch(offered).groups()
+    if name != supplied:
+        return False
+    if not op:
+        return True
+    actual = provided or version
+    if not actual:
+        return False
+    difference = int(subprocess.check_output(['vercmp', actual, wanted], text=True))
+    return {'=': difference == 0, '>=': difference >= 0, '<=': difference <= 0,
+            '>': difference > 0, '<': difference < 0}[op]
+
+
+def plan(local_db):
+    packages = {}
+    for path in sorted(local_db.iterdir()):
+        if not path.is_dir():
+            continue
+        data = fields(path / 'desc')
+        name = data['NAME'][0]
+        if name in packages:
+            raise ValueError(f'duplicate local package {name}')
+        packages[name] = (path, data)
+    wrappers, keep, blocked = [], set(), []
+    for name, (path, data) in packages.items():
+        if not WRAPPER.fullmatch(name):
+            continue
+        try:
+            owned = fields(path / 'files')['FILES']
+        except (OSError, KeyError):
+            blocked.append(f'{name}: missing file manifest; left installed')
+            continue
+        if (path / 'install').exists():
+            blocked.append(f'{name}: has an install script; left installed')
+            continue
+        marker = f'usr/share/sunshine/apps.d/{name.removeprefix("sunshine-app-")}.json'
+        if any(not entry.endswith('/') and entry != marker and not entry.startswith(
+                (f'usr/share/doc/{name}/', f'usr/share/licenses/{name}/')) for entry in owned):
+            blocked.append(f'{name}: owns a payload; left installed')
+            continue
+        dependencies = set()
+        for dependency in data.get('DEPENDS', []):
+            providers = []
+            for provider, (_, info) in packages.items():
+                version = info['VERSION'][0]
+                if satisfies(dependency, provider, version) or any(
+                        satisfies(dependency, provided, '') for provided in info.get('PROVIDES', [])):
+                    providers.append(provider)
+            if not providers:
+                blocked.append(f'{name}: no installed provider for {dependency}; left installed')
+                break
+            # Conservatively keep every installed provider. Removing a meta must
+            # never turn a user's still-installed provider into an orphan.
+            dependencies.update(providers)
+        else:
+            wrappers.append(name)
+            keep.update(dependencies)
+    return sorted(wrappers), sorted(keep.difference(wrappers)), blocked
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--queue', action='store_true', help='queue from an ALPM hook; never starts pacman')
+    parser.add_argument('--pending', action='store_true', help='process only queued work')
+    parser.add_argument('--dry-run', action='store_true')
+    parser.add_argument('--wait', type=int, default=0, metavar='SECONDS')
+    args = parser.parse_args(argv)
+    if args.queue:
+        PENDING.parent.mkdir(parents=True, exist_ok=True)
+        PENDING.touch()
+        if pathlib.Path('/run/systemd/system').is_dir():
+            subprocess.run(['systemctl', '--no-block', 'start', 'sunshine-wrapper-migration.service'], check=True)
+        else:
+            print('Wrapper migration queued; run /usr/lib/sunshine/migrate-wrappers after pacman exits.')
+        return 0
+    if args.pending and not PENDING.exists():
+        return 0
+    dbpath = pathlib.Path(subprocess.check_output(['pacman-conf', 'DBPath'], text=True).strip())
+    deadline = time.monotonic() + args.wait
+    while (dbpath / 'db.lck').exists():
+        if time.monotonic() >= deadline:
+            print('Package manager is busy; wrapper migration deferred.', file=sys.stderr)
+            return 1
+        time.sleep(1)
+    wrappers, keep, blocked = plan(dbpath / 'local')
+    for problem in blocked:
+        print(problem, file=sys.stderr)
+    if wrappers:
+        print('Replace obsolete wrappers: ' + ' '.join(wrappers), flush=True)
+        print('Retain installed packages: ' + ' '.join(keep), flush=True)
+        if not args.dry_run:
+            if os.geteuid() != 0:
+                raise PermissionError('run as root to migrate wrappers')
+            if keep:
+                subprocess.run(['pacman', '-D', '--asexplicit', *keep], check=True)
+            # Normal dependency checks deliberately refuse external reverse
+            # dependencies. Never recurse, skip dependency checks, or edit the DB.
+            subprocess.run(['pacman', '-R', '--noconfirm', *wrappers], check=True)
+    if not blocked and not args.dry_run:
+        PENDING.unlink(missing_ok=True)
+    return 1 if blocked else 0
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        print(f'Wrapper migration stopped: {error}', file=sys.stderr)
+        sys.exit(1)

@@ -1,0 +1,12 @@
+[Unit]
+Description=Retain upstream packages and retire obsolete Sunshine app wrappers
+ConditionPathExists=/var/lib/sunshine/wrapper-migration-pending
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/sunshine/migrate-wrappers --pending --wait 300
+TimeoutStartSec=6min
+
+[Install]
+WantedBy=multi-user.target
