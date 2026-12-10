@@ -18,8 +18,8 @@
 set -uo pipefail
 # This script runs on systems that have nothing of Sunshine yet, so it carries the address and the key fingerprint itself
 # (the same values as channels.conf and the pins of the sunshine-keyring package; scripts/check-channels.sh compares them).
-REPO_URL=${SUNSHINE_REPO_URL:-https://github.com/tak0dan/sunshineos-repo/releases/download/repo-2026}
-REPO_KEY=E748DE96A5233ECCEA291583D3967EB8630509CB
+REPO_URL=${SUNSHINE_REPO_URL:-https://github.com/tak0dan/sunshineos-repo/releases/download/repo-2026c}
+REPO_KEY=3C3DAF1291CF343D16E2C11C606C659613D69B87
 ORIG=("$@")
 DRY=0; LOOP=0; CONVERT=0; HYPR=1; FORCE=0; THEME_ONLY=0; LIST_SUNS=0
 SUN=""; MOONS=""; REPOS=""

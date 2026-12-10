@@ -87,6 +87,11 @@ def sections(conf):
 
 
 class Converge(unittest.TestCase):
+    def test_default_repository_channel_and_key_are_2026c(self):
+        source = CONVERGE.read_text()
+        self.assertIn("releases/download/repo-2026c}", source)
+        self.assertIn("REPO_KEY=3C3DAF1291CF343D16E2C11C606C659613D69B87", source)
+
     def setUp(self):
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)

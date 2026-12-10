@@ -2,14 +2,13 @@
 
 The pacman repository and the "convert any Arch system" plan for [Sunshine OS](https://github.com/tak0dan/SunshineOS).
 
-Packages are published as assets of a GitHub Release (`repo-2026`), signed with the 2026 repository key
-(`E748 DE96 A523 3ECC EA29 1583 D396 7EB8 6305 09CB`). `bootstrap.sh` trusts that key and adds the repository:
+The new package channel is `repo-2026c`, signed by 2026-C (`3C3DAF1291CF343D16E2C11C606C659613D69B87`). The previous `repo-2026` release remains unchanged. `bootstrap.sh` trusts the new key and adds the repository:
 
 ```ini
 # /etc/pacman.conf
 [sunshine]
 SigLevel = PackageRequired DatabaseOptional
-Server = https://github.com/tak0dan/sunshineos-repo/releases/download/repo-2026
+Server = https://github.com/tak0dan/sunshineos-repo/releases/download/repo-2026c
 ```
 
 The release can be older than the recipes in this branch: a recipe change reaches users only with the next publish.
@@ -17,8 +16,7 @@ The release can be older than the recipes in this branch: a recipe change reache
 `bootstrap.sh` downloads `sunshine-converge` from the `main` branch, so the one-liner follows the 2026 channel only when
 `main` carries these sources.
 
-The release `repo` belongs to systems installed with the earlier key. It stays as it is; those systems move over
-through one transition update published there (`scripts/publish-transition.sh`, on the machine with the old key).
+The existing `repo-2026` release stays unchanged. Systems that trust only its earlier keys cannot move to `repo-2026c` through this release because the old signing keys are unavailable.
 
 ## Packaging policy
 
