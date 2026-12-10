@@ -84,7 +84,7 @@ for archive in "${wrappers[@]}"; do
 done
 for dependency in "${deps[@]}"; do
   pacman -Qqe | grep -qx "$dependency"
-  [[ -f /usr/share/migration-test/$dependency ]]
+  [[ $dependency = sunshine-base ]] || [[ -f /usr/share/migration-test/$dependency ]]   # base is the package under test, no marker file
 done
 [[ ! -e /var/lib/sunshine/wrapper-migration-pending ]]
 /usr/lib/sunshine/migrate-wrappers

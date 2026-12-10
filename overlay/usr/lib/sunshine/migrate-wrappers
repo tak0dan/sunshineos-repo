@@ -59,8 +59,9 @@ def plan(local_db):
         if not WRAPPER.fullmatch(name):
             continue
         try:
-            owned = fields(path / 'files')['FILES']
-        except (OSError, KeyError):
+            # pacman writes an empty manifest for a package that owns nothing
+            owned = fields(path / 'files').get('FILES', [])
+        except OSError:
             blocked.append(f'{name}: missing file manifest; left installed')
             continue
         if (path / 'install').exists():
