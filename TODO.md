@@ -79,3 +79,9 @@ Order matters: each stage works on its own and is tested in a throwaway Arch con
 - [ ] What is changed on the machine, how to undo it (`--convert` creates a snapshot first when snapper/btrfs is present).
 
 - [ ] Unified signing key: the repository now pins two keys (old E748DE96, new 79E9CC87 created 2026-12-09); retire one (import the old private key, or a key statement signed by it). Publish the signed repository only after existing systems can get sunshine-keyring 2026.12.02. See SunshineOS docs/ROADMAP.md.
+
+## Open as of 2026-12-11 (from the ISO 1.15 test run; verify each item before changing anything)
+- [ ] Add the illogical-impulse packages that are missing from the channel (microtex, bibata cursor) or document where they come from.
+- [ ] Publishing: a script that compares every package in the ISO list with the channel and the AUR and reports which are newer or missing (do this as a check, not an automatic upload).
+- [ ] Channel size: watch the 2 GiB per asset limit; document the second-mirror plan.
+- [ ] README: describe update-3 contents and how clients verify the signature.
