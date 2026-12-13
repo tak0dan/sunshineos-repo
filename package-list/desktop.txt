@@ -114,6 +114,7 @@ python-pyqt6
 flatpak
 packagekit-qt6
 pacman-contrib
+pacutils
 kdialog
 gst-plugins-good
 gst-plugins-bad
@@ -213,7 +214,7 @@ kdeconnect
 sshfs
 nix
 uni-pkg-git
-sunshine-store
+sunshine-store-git
 sunshine-icon-theme
 clang
 typescript-language-server
@@ -249,6 +250,7 @@ flatpak-kcm
 chaotic-keyring
 chaotic-mirrorlist
 repo-keys
+suspcheck
 sunshine-keyring
 sunshine-snapshot
 sunshine-pacman-guard
@@ -263,12 +265,14 @@ sunshine-sddm-sunrise
 sunshine-hwdetect
 sunshine-upgrade
 sunshine-unison
+sunshine-health
 sunshine-starmap
 sunshine-art-sirius
 sunshine-art-betelgeuse
 sunshine-art-capella
 sunshine-art-polaris
 sunshine-art-canopus
+sunshine-art-collection
 iio-sensor-proxy
 xorg-xrandr
 xorg-xinput
