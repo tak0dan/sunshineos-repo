@@ -2,13 +2,13 @@
 
 The pacman repository and the "convert any Arch system" plan for [Sunshine OS](https://github.com/tak0dan/SunshineOS).
 
-The new package channel is `repo-2026c`, signed by 2026-C (`3C3DAF1291CF343D16E2C11C606C659613D69B87`). The previous `repo-2026` release remains unchanged. `bootstrap.sh` trusts the new key and adds the repository:
+The new package channel is `repo-2026d`, signed by 2026-D (`D529E172B85954614BE625CDA74372511A583EBA`). Its first key statement revokes the lost 2026-C key. The previous `repo-2026c` release remains unchanged. `bootstrap.sh` trusts the new key and adds the repository:
 
 ```ini
 # /etc/pacman.conf
 [sunshine]
 SigLevel = PackageRequired DatabaseOptional
-Server = https://github.com/tak0dan/sunshineos-repo/releases/download/repo-2026c
+Server = https://github.com/tak0dan/sunshineos-repo/releases/download/repo-2026d
 ```
 
 The release can be older than the recipes in this branch: a recipe change reaches users only with the next publish.
@@ -16,7 +16,7 @@ The release can be older than the recipes in this branch: a recipe change reache
 `bootstrap.sh` downloads `sunshine-converge` from the `main` branch, so the one-liner follows the 2026 channel only when
 `main` carries these sources.
 
-The existing `repo-2026` release stays unchanged. Systems that trust only its earlier keys cannot move to `repo-2026c` through this release because the old signing keys are unavailable.
+The existing `repo-2026c` release stays unchanged. Systems on it cannot move to `repo-2026d` through an authenticated update because the 2026-C signing passphrase is unavailable.
 
 ## Packaging policy
 
@@ -27,14 +27,22 @@ the star map and the other packages built by the ISO build (`SunshineOS/repo`) a
 
 ## Releasing
 
-The next package set uses the separate `repo-2026c` channel and the 2026-C key.
-Old private keys are unavailable; keep the published `repo`, `repo-2026`, and
-`tools-2026` channels untouched. Follow [the initial C publication procedure](docs/TRANSITION-2026C.md):
+The next package set uses the separate `repo-2026d` channel and the 2026-D key.
+Keep the published `repo`, `repo-2026`, and `repo-2026c` channels untouched. Use
+`scripts/release-channels.sh` to sign the complete package set and the new tools
+channel; the 2026-D statement records revocation of 2026-C:
 
 ```sh
-SUNSHINE_KEYRING_SRC=/path/to/sunshine-keyring scripts/publish-2026c.sh \
-  --key-dir KEYDIR --packages /path/to/reviewed/staging --out NEW_EMPTY_DIR
-# Add --publish only on the signing host to publish a new draft and make it visible last.
+repo-keys statement new --name sunshine --dir STATEMENT_DIR \
+  --sign-with D529E172B85954614BE625CDA74372511A583EBA \
+  --valid D529E172B85954614BE625CDA74372511A583EBA \
+  --revoke 3C3DAF1291CF343D16E2C11C606C659613D69B87 \
+  --gnupghome KEYDIR
+SUNSHINE_KEYRING_SRC=/path/to/sunshine-keyring scripts/release-channels.sh \
+  --key-dir KEYDIR --src /path/to/SunshineOS --packages /path/to/SunshineOS/repo \
+  --statement-dir STATEMENT_DIR --out NEW_EMPTY_DIR
+scripts/publish.sh NEW_EMPTY_DIR/repo-2026d
+/path/to/SunshineOS/tools/publish-tools.sh --publish NEW_EMPTY_DIR/tools-2026d
 ```
 
 The release scripts read addresses, pins and public keys from a checkout of `sunshine-keyring`
