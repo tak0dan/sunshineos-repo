@@ -6,6 +6,7 @@ holds db.lck. The service waits for the lock; Sunshine updaters also run this he
 before their next transaction. No key, channel, repository or user file is changed.
 """
 import argparse
+import json
 import os
 import pathlib
 import re
@@ -16,6 +17,40 @@ import time
 WRAPPER = re.compile(r'^sunshine-app-[a-z0-9][a-z0-9._+-]*$')
 DEPENDENCY = re.compile(r'^([^<>=]+)(>=|<=|=|>|<)?(.*)$')
 PENDING = pathlib.Path('/var/lib/sunshine/wrapper-migration-pending')
+APPS = pathlib.Path('/usr/share/sunshine/apps.d')
+# the install script every wrapper is built with: it only queues the app for installation
+INSTALL = 'post_install() {{\n  mkdir -p /var/lib/sunshine/pending\n  : > /var/lib/sunshine/pending/{id}\n}}\n'
+
+
+def offered_version(name):
+    """The version the sync databases offer for NAME, or None (not in a repository: AUR names are not known here)."""
+    r = subprocess.run(['pacman', '-Si', name], capture_output=True, text=True, env=dict(os.environ, LC_ALL='C'))
+    for line in r.stdout.splitlines():
+        if r.returncode == 0 and line.startswith('Version'):
+            return line.split(':', 1)[1].strip()
+    return None
+
+
+def upstream(name, data, packages, apps=APPS, offered=offered_version):
+    """(installed upstream packages, reason): a wrapper that only queues an app is obsolete once the real package is installed, and
+    at least as new as the one the repositories offer. Anything else leaves the wrapper alone."""
+    app = name.removeprefix('sunshine-app-')
+    try:
+        candidates = [c for key, v in json.loads((apps / f'{app}.json').read_text()).items() if key in ('aur', 'pacman', 'repo') and isinstance(v, list)
+                      for c in v if isinstance(c, str) and re.fullmatch(r'[a-z0-9@._+-]+', c)]
+    except (OSError, ValueError, AttributeError):
+        return [], 'its upstream package is not declared'
+    found = []
+    for provider, (_, info) in packages.items():
+        if provider != name and (provider in candidates or any(satisfies(c, x, '') for c in candidates for x in info.get('PROVIDES', []))):
+            found.append(provider)
+    if not found:
+        return [], 'its upstream package (' + ', '.join(candidates) + ') is not installed'
+    for provider in found:
+        newer = offered(provider)
+        if newer and int(subprocess.check_output(['vercmp', packages[provider][1]['VERSION'][0], newer], text=True)) < 0:
+            return [], f'{provider} is older than the {newer} on offer; the wrapper stays until it is updated'
+    return found, ''
 
 
 def fields(path):
@@ -44,7 +79,7 @@ def satisfies(request, offered, version):
             '>': difference > 0, '<': difference < 0}[op]
 
 
-def plan(local_db):
+def plan(local_db, apps=APPS, offered=offered_version):
     packages = {}
     for path in sorted(local_db.iterdir()):
         if not path.is_dir():
@@ -64,9 +99,15 @@ def plan(local_db):
         except OSError:
             blocked.append(f'{name}: missing file manifest; left installed')
             continue
+        kept_for = []
         if (path / 'install').exists():
-            blocked.append(f'{name}: has an install script; left installed')
-            continue
+            if (path / 'install').read_text() != INSTALL.format(id=name.removeprefix('sunshine-app-')):
+                blocked.append(f'{name}: has an install script; left installed')
+                continue
+            kept_for, reason = upstream(name, data, packages, apps, offered)
+            if not kept_for:
+                blocked.append(f'{name}: {reason}; left installed')
+                continue
         marker = f'usr/share/sunshine/apps.d/{name.removeprefix("sunshine-app-")}.json'
         if any(not entry.endswith('/') and entry != marker and not entry.startswith(
                 (f'usr/share/doc/{name}/', f'usr/share/licenses/{name}/')) for entry in owned):
@@ -88,7 +129,7 @@ def plan(local_db):
             dependencies.update(providers)
         else:
             wrappers.append(name)
-            keep.update(dependencies)
+            keep.update(dependencies, kept_for)
     return sorted(wrappers), sorted(keep.difference(wrappers)), blocked
 
 

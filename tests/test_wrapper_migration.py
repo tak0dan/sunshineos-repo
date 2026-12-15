@@ -42,6 +42,34 @@ class Migration(unittest.TestCase):
             self.assertEqual(self.m.main([]), 0)
         self.assertFalse(self.m.PENDING.exists())
 
+    def wrapper_with_install(self, script=None):
+        self.pkg('sunshine-base'); self.pkg('sunshine-app-zen', depends=['sunshine-base'], files=['usr/share/sunshine/apps.d/zen.json'])
+        (self.db / 'sunshine-app-zen-1-1' / 'install').write_text(
+            script or 'post_install() {\n  mkdir -p /var/lib/sunshine/pending\n  : > /var/lib/sunshine/pending/zen\n}\n')
+        other = tempfile.TemporaryDirectory(); self.addCleanup(other.cleanup); apps = pathlib.Path(other.name)
+        (apps / 'zen.json').write_text('{"id": "zen", "aur": ["zen-browser-bin"]}')
+        return apps
+
+    def test_wrapper_is_retired_when_its_upstream_is_installed_and_not_older_than_offered(self):
+        apps = self.wrapper_with_install(); self.pkg('zen-browser-bin', '1.26b-1')
+        from unittest import mock
+        with mock.patch.object(self.m.subprocess, 'check_output', return_value='0\n'):
+            w, keep, blocked = self.m.plan(self.db, apps, lambda n: '1.26b-1')
+            self.assertEqual((w, blocked), (['sunshine-app-zen'], [])); self.assertIn('zen-browser-bin', keep)
+            self.assertEqual(self.m.plan(self.db, apps, lambda n: None)[0], ['sunshine-app-zen'])          # not in a repository: AUR
+        with mock.patch.object(self.m.subprocess, 'check_output', return_value='-1\n'):
+            w, keep, blocked = self.m.plan(self.db, apps, lambda n: '2.0-1')
+            self.assertEqual(w, []); self.assertIn('older than the 2.0-1', blocked[0])
+
+    def test_wrapper_stays_without_its_upstream_or_with_another_install_script(self):
+        apps = self.wrapper_with_install()
+        w, _, blocked = self.m.plan(self.db, apps, lambda n: None)
+        self.assertEqual(w, []); self.assertIn('is not installed', blocked[0])
+        self.pkg('zen-browser-bin', '1-1')
+        (self.db / 'sunshine-app-zen-1-1' / 'install').write_text('post_install() { rm -rf /home; }\n')
+        w, _, blocked = self.m.plan(self.db, apps, lambda n: None)
+        self.assertEqual(w, []); self.assertIn('has an install script', blocked[0])
+
     def test_selects_all_seven_legacy_desktop_markers_and_keeps_dependencies(self):
         self.pkg('sunshine-base')
         for name in ('cinnamon', 'gnome', 'i3', 'lxqt', 'mate', 'sway', 'xfce'):
