@@ -130,9 +130,11 @@ def main(argv=None):
             # Normal dependency checks deliberately refuse external reverse
             # dependencies. Never recurse, skip dependency checks, or edit the DB.
             subprocess.run(['pacman', '-R', '--noconfirm', *wrappers], check=True)
-    if not blocked and not args.dry_run:
+    # A wrapper that is left installed on purpose (install script, files of its own) is a note, not a failure: nothing more can be done
+    # for it later, and a failing check would stop every update of the system.
+    if not args.dry_run:
         PENDING.unlink(missing_ok=True)
-    return 1 if blocked else 0
+    return 0
 
 
 if __name__ == '__main__':

@@ -31,6 +31,17 @@ class Migration(unittest.TestCase):
         (path / 'desc').write_text(''.join(f'%{key}%\n' + '\n'.join(values) + '\n\n' for key, values in fields.items()))
         (path / 'files').write_text('%FILES%\n' + '\n'.join(files) + '\n\n')
 
+    def test_a_wrapper_left_installed_does_not_fail_the_update_check(self):
+        from unittest import mock
+        self.pkg('sunshine-app-zen')
+        (self.db / 'sunshine-app-zen-1-1' / 'install').write_text('')
+        self.m.PENDING = pathlib.Path(self.tmp.name) / 'pending'; self.m.PENDING.touch()
+        with mock.patch.object(self.m.subprocess, 'check_output', return_value=self.tmp.name + '\n'), \
+             mock.patch.object(self.m.pathlib.Path, 'exists', lambda p: p == self.m.PENDING), \
+             mock.patch.object(self.m, 'plan', return_value=([], [], ['sunshine-app-zen: has an install script; left installed'])):
+            self.assertEqual(self.m.main([]), 0)
+        self.assertFalse(self.m.PENDING.exists())
+
     def test_selects_all_seven_legacy_desktop_markers_and_keeps_dependencies(self):
         self.pkg('sunshine-base')
         for name in ('cinnamon', 'gnome', 'i3', 'lxqt', 'mate', 'sway', 'xfce'):
