@@ -105,7 +105,7 @@ xf86-input-libinput
 git
 base-devel
 htop
-fastfetch
+sunshine-fastfetch
 dialog
 zram-generator
 python-pillow
@@ -212,7 +212,6 @@ paru-bin
 lsd
 kdeconnect
 sshfs
-nix
 uni-pkg-git
 sunshine-store-git
 sunshine-icon-theme
@@ -252,6 +251,7 @@ chaotic-mirrorlist
 repo-keys
 suspcheck
 sunshine-keyring
+sunshine-crypto-profile
 sunshine-snapshot
 sunshine-pacman-guard
 spkg
@@ -267,7 +267,6 @@ sunshine-upgrade
 sunshine-unison
 sunshine-health
 sunshine-starmap
-sunshine-art-sirius
 sunshine-art-betelgeuse
 sunshine-art-capella
 sunshine-art-polaris
