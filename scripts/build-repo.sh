@@ -26,10 +26,13 @@ docker run --rm --network host -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -v 
     rm -f /out/$p-[0-9]*.pkg.tar.zst; cp /build/$p/*.pkg.tar.zst /out/   # as root: the builder user cannot write to a host-owned directory
     echo "built $p"
   done
-  # packages that are only in the AUR: built once by the ISO build, published here so a plain Arch machine does not need the AUR
+  # our own packages built by the ISO build
   for f in /aur/*.pkg.tar.zst; do
     case "$f" in *-debug-*|*/calamares-*|*/illogical-impulse-*) continue;; esac   # illogical-impulse comes from end-4 (ISO only)
     n=${f##*/}; n=${n%-*-*-*}
+    # A prepacked third-party copy (pkgrel 0.1) is for the ISO only: published here, the AUR would never update it. The Store and UNI
+    # stay, sunshine-base depends on them.
+    case "$f" in *-0.1-*.pkg.*) case "$n" in sunshine-*|uni-pkg*) ;; *) continue;; esac;; esac
     if [ -d "/packages/$n" ]; then continue; fi   # built from packages/ above: an older copy in SunshineOS/repo must never replace it
     for o in /out/"$n"-*.pkg.tar.zst*; do b=${o##*/}; [ "${b%-*-*-*}" != "$n" ] || rm -f "$o"; done   # an older version listed after the new one would win in the database
     cp -f "$f" /out/
