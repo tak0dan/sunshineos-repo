@@ -272,6 +272,8 @@ sunshine-art-capella
 sunshine-art-polaris
 sunshine-art-canopus
 sunshine-art-collection
+sunshine-art-eliz
+sunshine-snapper-tools
 iio-sensor-proxy
 xorg-xrandr
 xorg-xinput
