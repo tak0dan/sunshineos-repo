@@ -24,7 +24,7 @@ La publication existante `repo-2026c` reste inchangée. Les systèmes qui l'util
 
 Amont d'abord : les paquets qui existent en amont gardent leurs noms amont, `sunshine-*` n'est que pour les outils propres à Sunshine, et `[sunshine]`
 est le dernier dépôt dans `pacman.conf` (après core, extra, multilib et chaotic-aur). Les anciens paquets enveloppes `sunshine-app-*` ont disparu :
-une application est son paquet amont (le catalogue d'applications de SunshineOS dit lequel). Les éditions et lunes (`sunshine-edition-*`, `sunshine-moon-*`),
+une application est son paquet amont (le catalogue d'applications de SunshineOS dit lequel). Les éditions et Moons (`sunshine-edition-*`, `sunshine-moon-*`),
 la carte stellaire et les autres paquets construits par la construction de l'ISO (`SunshineOS/repo`) sont ajoutés au dépôt par `scripts/build-repo.sh`.
 
 ## Publication
@@ -64,7 +64,7 @@ pacman (même idée que `garuda-health --fix`).
 | 1 | pacman fonctionne : pas de verrou périmé, trousseau de clés initialisé, les miroirs répondent, pas de mise à niveau inachevée | pacman |
 | 2 | la clé de signature est d'abord vérifiée, puis les dépôts sont ordonnés dans `pacman.conf` : core, extra, multilib, chaotic-aur, dépôts facultatifs, `[sunshine]` en dernier (`sunshine-repo ensure`) ; si la synchronisation de la base échoue, `pacman.conf` est restauré | pacman |
 | 3 | `sunshine-base` (et `sunshine-update`) sont installés depuis `[sunshine]` comme n'importe quel paquet | le dépôt de la passe 2 |
-| 4 | configurations, hooks, scripts et la boutique en place ; services activés ; anciens enveloppes `sunshine-app-*` remplacées (4b), dépôts facultatifs (4c) et le soleil avec ses lunes (4d) appliqués sur demande | `sunshine-base` |
+| 4 | configurations, hooks, scripts et la boutique en place ; services activés ; anciens enveloppes `sunshine-app-*` remplacées (4b), dépôts facultatifs (4c) et le Sun avec ses Moons (4d) appliqués sur demande | `sunshine-base` |
 | 5 | identité (`os-release`, `issue`, marque) restaurée ; initramfs et menu GRUB reconstruits (y compris l'entrée NixOS) | tout ce qui précède |
 
 Règles : il ne supprime jamais vos paquets ni vos fichiers ; il ne touche ni au chargeur d'amorçage ni aux partitions sauf si
@@ -73,16 +73,16 @@ Règles : il ne supprime jamais vos paquets ni vos fichiers ; il ne touche ni au
 ### Options
 
 ```sh
-sunshine-converge --list-suns                         # les soleils (éditions) avec leurs lunes, et les dépôts facultatifs
+sunshine-converge --list-suns                         # les Suns (éditions) avec leurs Moons, et les dépôts facultatifs
 sunshine-converge --loop --sun betelgeuse --moons io,titan --repos cachyos
 sunshine-converge --dry-run --sun capella             # indique seulement ce qui changerait
 ```
 
 - `--sun NAME` et `--moons a,b,c` : une fois la base convergée, `sunshine-flavor apply NAME --moons a,b,c --online` est exécuté (`sunshine-starmap`
-  est d'abord installé si nécessaire). Les lunes appartiennent à un soleil, donc `--moons` nécessite `--sun`. Réappliquer ne fait rien lorsque le choix est déjà enregistré.
+  est d'abord installé si nécessaire). Les Moons appartiennent à un Sun, donc `--moons` nécessite `--sun`. Réappliquer ne fait rien lorsque le choix est déjà enregistré.
 - `--repos cachyos,athena,garuda,steamos` : une fois la base installée, `sunshine-repos enable NAME` pour chacun (par défaut : aucun). L'outil vérifie
   la clé du dépôt par rapport à une empreinte épinglée avant de modifier `pacman.conf` ; `[sunshine]` reste en dernier.
-- Les soleils, lunes ou noms de dépôts inconnus sont refusés avec le code de sortie 2 avant tout changement (les données vivantes de `sunshine-flavor` et
+- Les Suns, Moons ou noms de dépôts inconnus sont refusés avec le code de sortie 2 avant tout changement (les données vivantes de `sunshine-flavor` et
   `repos.toml` sont utilisées lorsqu'ils sont installés, sinon une liste intégrée ; elle est revérifiée avant l'application).
 - Les paquets enveloppes `sunshine-app-*` restés d'anciens systèmes sont remplacés : les paquets amont dont ils dépendaient restent (marqués comme installés
   explicitement), seule l'enveloppe est supprimée avec `pacman -Rdd`. Un paquet qui ne s'appelle pas `sunshine-app-*`, ou qui fournit un programme propre, n'est jamais touché.

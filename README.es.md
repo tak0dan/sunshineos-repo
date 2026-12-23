@@ -24,7 +24,7 @@ La publicación existente `repo-2026c` permanece sin cambios. Los sistemas que l
 
 Upstream primero: los paquetes que existen en el upstream conservan sus nombres del upstream, `sunshine-*` es solo para herramientas específicas de Sunshine, y `[sunshine]`
 es el último repositorio en `pacman.conf` (después de core, extra, multilib y chaotic-aur). Los antiguos paquetes envoltorio `sunshine-app-*` ya no existen:
-una aplicación es su paquete del upstream (el catálogo de aplicaciones de SunshineOS indica cuál). Las ediciones y lunas (`sunshine-edition-*`, `sunshine-moon-*`),
+una aplicación es su paquete del upstream (el catálogo de aplicaciones de SunshineOS indica cuál). Las ediciones y Moons (`sunshine-edition-*`, `sunshine-moon-*`),
 el mapa estelar y los demás paquetes construidos por la compilación de la ISO (`SunshineOS/repo`) se añaden al repositorio con `scripts/build-repo.sh`.
 
 ## Publicación
@@ -64,7 +64,7 @@ pacman (la misma idea que `garuda-health --fix`).
 | 1 | pacman funciona: sin bloqueo obsoleto, llavero de claves inicializado, los espejos responden, sin actualización a medias | pacman |
 | 2 | primero se verifica la clave de firma y luego se ordenan los repositorios en `pacman.conf`: core, extra, multilib, chaotic-aur, repositorios opcionales, `[sunshine]` al final (`sunshine-repo ensure`); si falla la sincronización de la base de datos se restaura `pacman.conf` | pacman |
 | 3 | `sunshine-base` (y `sunshine-update`) se instalan desde `[sunshine]` como cualquier paquete | el repositorio del paso 2 |
-| 4 | configuraciones, hooks, scripts y la tienda en su sitio; servicios activados; antiguos envoltorios `sunshine-app-*` sustituidos (4b), repositorios opcionales (4c) y el sol con sus lunas (4d) aplicados cuando se piden | `sunshine-base` |
+| 4 | configuraciones, hooks, scripts y la tienda en su sitio; servicios activados; antiguos envoltorios `sunshine-app-*` sustituidos (4b), repositorios opcionales (4c) y el Sun con sus Moons (4d) aplicados cuando se piden | `sunshine-base` |
 | 5 | identidad (`os-release`, `issue`, marca) restaurada; initramfs y menú de GRUB reconstruidos (incluida la entrada de NixOS) | todo lo anterior |
 
 Reglas: nunca elimina tus paquetes ni tus archivos; no toca el cargador de arranque ni las particiones salvo que se indique
@@ -73,16 +73,16 @@ Reglas: nunca elimina tus paquetes ni tus archivos; no toca el cargador de arran
 ### Opciones
 
 ```sh
-sunshine-converge --list-suns                         # los soles (ediciones) con sus lunas, y los repositorios opcionales
+sunshine-converge --list-suns                         # los Suns (ediciones) con sus Moons, y los repositorios opcionales
 sunshine-converge --loop --sun betelgeuse --moons io,titan --repos cachyos
 sunshine-converge --dry-run --sun capella             # solo dice qué cambiaría
 ```
 
 - `--sun NAME` y `--moons a,b,c`: una vez convergida la base, se ejecuta `sunshine-flavor apply NAME --moons a,b,c --online` (`sunshine-starmap`
-  se instala antes si hace falta). Las lunas pertenecen a un sol, así que `--moons` necesita `--sun`. Aplicar de nuevo no hace nada cuando la elección ya está registrada.
+  se instala antes si hace falta). Las Moons pertenecen a un Sun, así que `--moons` necesita `--sun`. Aplicar de nuevo no hace nada cuando la elección ya está registrada.
 - `--repos cachyos,athena,garuda,steamos`: tras instalar la base, `sunshine-repos enable NAME` para cada uno (por defecto: ninguno). La herramienta comprueba
   la clave del repositorio con una huella fijada antes de cambiar `pacman.conf`; `[sunshine]` sigue al final.
-- Los soles, lunas o nombres de repositorios desconocidos se rechazan con estado de salida 2 antes de cambiar nada (se usan los datos vivos de `sunshine-flavor` y
+- Los Suns, Moons o nombres de repositorios desconocidos se rechazan con estado de salida 2 antes de cambiar nada (se usan los datos vivos de `sunshine-flavor` y
   `repos.toml` cuando están instalados, y si no una lista integrada; se vuelve a comprobar antes de aplicar).
 - Los paquetes envoltorio `sunshine-app-*` que quedan de sistemas antiguos se sustituyen: los paquetes del upstream de los que dependían se mantienen (marcados como instalados
   explícitamente), solo se elimina el envoltorio con `pacman -Rdd`. Un paquete que no se llame `sunshine-app-*`, o que incluya un programa propio, nunca se toca.
