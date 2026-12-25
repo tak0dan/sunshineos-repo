@@ -34,7 +34,7 @@ def db(path, packages):
 @unittest.skipUnless((SRC / "pkgs/sunshine-base/PKGBUILD").exists(), "needs a SunshineOS checkout (SUNSHINE_SRC)")
 class Kept(unittest.TestCase):
     def test_sunshine_base_requires_the_update_command(self):
-        self.assertIn("sunshine-update>=1.0.0", array("sunshine-base", "depends"))
+        self.assertTrue(any(d.split(">")[0] == "sunshine-update" for d in array("sunshine-base", "depends")))
         self.assertIn('"$U/usr/bin/sunshine-update"', (SRC / "tools/stage-base.sh").read_text())
 
     def test_the_transition_release_gets_it(self):

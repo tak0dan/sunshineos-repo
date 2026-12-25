@@ -55,20 +55,64 @@ pacman follows the release redirects, so `pacman -Sy sunshine-base` works like w
 
 ## How an Arch system becomes Sunshine OS
 
-`sunshine-doctor --fix` compares the machine with a desired state and repairs one thing at a time. Every step is
-idempotent, so running it in a loop until it exits 0 converges any Arch system, even a broken one that has only
-pacman (the same idea as `garuda-health --fix`).
+```sh
+curl -fsSL https://raw.githubusercontent.com/tak0dan/sunshineos-repo/main/bootstrap.sh | sudo sh -s -- --loop --convert
+```
+
+`sunshine-converge` compares the machine with the desired state and repairs one thing at a time. Every step is idempotent, so running it in a loop
+until it exits 0 converges any supported Arch system, even a broken one that has only pacman (the same idea as `garuda-health --fix`).
+It takes everything from the signed packages (`sunshine-base` and the packages it depends on); the only files of its own are the converter, the
+payload applier, the SDDM helper and the wrapper migration, which `sunshine-base` ships too. `SUNSHINE_CONVERGE_REF=<tag or commit> sh bootstrap.sh`
+pins the converter itself.
 
 | Pass | What it makes true | Needs |
 |------|--------------------|-------|
-| 1 | pacman works: no stale lock, keyring initialised, mirrors answer, no half-finished upgrade | pacman |
-| 2 | the signing key is verified first, then the repositories are put in order in `pacman.conf`: core, extra, multilib, chaotic-aur, optional repositories, `[sunshine]` last (`sunshine-repo ensure`); if the database sync fails `pacman.conf` is restored | pacman |
-| 3 | `sunshine-base` (and `sunshine-update`) are installed from `[sunshine]` like any package | the repo from pass 2 |
-| 4 | configs, hooks, scripts and the store are in place; services enabled; old `sunshine-app-*` wrappers replaced (4b), optional repositories (4c) and the sun with its moons (4d) applied when asked | `sunshine-base` |
-| 5 | identity (`os-release`, `issue`, branding) restored; initramfs and GRUB menu rebuilt (including the NixOS entry) | all above |
+| 0 (`--convert`) | the system is supported, 5 GiB are free, the boot loader is recognised; the state before the first change is recorded in `/var/lib/sunshine/pre-conversion` | |
+| 1 | pacman works: no stale lock, keyring and its local signing key initialised, mirrors answer | pacman |
+| 2 | the channel is chosen, the pinned signing key is verified and trusted, then `[sunshine]` is put last in `pacman.conf` (`PackageRequired DatabaseOptional`, the same as the ISO); if the database sync fails `pacman.conf` is put back | network |
+| 3 | the system is upgraded (never a partial upgrade), `sunshine-base` is installed | the repo from pass 2 |
+| 4 | the package lists (`/usr/share/sunshine/package-lists`, from `sunshine-base`), the Hyprland payload, old `sunshine-app-*` wrappers replaced, optional repositories, the sun and moons; 4e: the care framework (below) | `sunshine-base` |
+| 5-7 (`--convert`) | identity (`os-release`, `issue`), services and timers, the Sunshine SDDM login theme, the GRUB menu | all above |
 
-Rules: it never removes your packages or your files; it does not touch the bootloader or partitions unless
-`--convert` is given; each pass prints what it changed, and a pass that changes nothing means "done".
+### Supported systems
+
+| System | Result |
+|---|---|
+| Arch Linux, EndeavourOS, CachyOS | converted |
+| Garuda and other `ID_LIKE=arch` systems | only with `--force-derivative` (their repositories can conflict with Sunshine's) |
+| Manjaro (and BigLinux), SteamOS, Artix and other systems without systemd, anything not Arch based | refused with the reason; nothing is changed |
+| GRUB | the menu is rebuilt: new menu made in a temporary file, `grub-script-check`, backup `grub.cfg.pre-sunshine`; if the new menu would lose entries of other systems (Windows, other Linux; os-prober) it is not installed and you are told what to enable |
+| systemd-boot, rEFInd, unknown boot loaders | left alone, with a note (Sunshine's own boot menu entries exist for GRUB only); `--no-boot` does the same on GRUB |
+| Secure Boot | not touched: kernel, boot loader and their signatures stay yours |
+| btrfs root | the btrfs maintenance timers are enabled (the ISO does the same); ext4 and others need nothing |
+
+### The channel and the key
+
+The signed channels are `repo-2026d` (packages) and `tools-2026d` (tools), key `D529E172B85954614BE625CDA74372511A583EBA` (2026-D).
+The converter pins only that fingerprint. The address is chosen in this order: `--repo-url`, the installed `channels.conf` of `sunshine-keyring`,
+the newest `repo-YYYYx` release of this repository, `SUNSHINE_REPO_MIRRORS`, the pinned default; the first one that answers and whose published
+key file holds the pinned key wins (others are skipped with a message). No second public mirror exists yet. Packages are always checked
+(`PackageRequired`); the key is never trusted without the fingerprint.
+
+### Before the first change, and undo
+
+Before anything is changed, `/var/lib/sunshine/pre-conversion` receives `os-release`, `pacman.conf`, the mirrorlist, `/etc/default/grub`, `grub.cfg`,
+`fstab`, the SDDM drop-ins, the package lists, the login-manager link and (when snapper is set up for `/`) a root snapshot. `sudo sunshine-converge --undo`
+puts the files back (the GRUB menu only if it passes `grub-script-check`), undoes the login theme and turns off the units converge turned on.
+It removes no package and no file of yours.
+
+### The care framework (step 4e)
+
+When the installed packages carry them: `sunshine-care` is installed, `sunshine-selfheal verify` must exit 0 (otherwise `repair` runs, then verify
+again), `sunshine-care check` must be clean, and with `--convert` the care, health and update-notifier units are enabled. What the installed
+packages do not ship yet is reported (`·` lines), never faked.
+
+Rules: it never removes your packages or your files; it does not touch the bootloader or partitions unless `--convert` is given; each pass prints
+what it changed, and a pass that changes nothing means "done". Exit status: 0 done, 1 something changed, 2 something needs you.
+
+### Verified, and not
+
+See [TODO.md](TODO.md) (section "Verification status").
 
 ### Options
 

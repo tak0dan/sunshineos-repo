@@ -1,2 +1,4 @@
 out/
 packages/*/*-src.tar.zst
+__pycache__/
+*.pyc

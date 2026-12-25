@@ -9,7 +9,16 @@
 #   sunshine-converge --list-suns     print the suns (editions) and their moons, then exit
 #   sunshine-converge --sun NAME [--moons a,b,c]   after the base is converged: sunshine-flavor apply NAME --moons a,b,c --online
 #   sunshine-converge --repos cachyos,athena,garuda,steamos   after the base is installed: sunshine-repos enable NAME (default: none)
-#   options: --no-hyprland  --repo-url URL  --force-derivative  --root DIR
+#   sunshine-converge --undo          after --convert: put back os-release, pacman.conf, the GRUB menu and the login manager link from the record
+#                                     made before the first change (/var/lib/sunshine/pre-conversion); packages and your files are never removed
+#   options: --no-hyprland  --repo-url URL  --force-derivative  --no-boot  --root DIR
+# Systems: Arch, EndeavourOS and CachyOS are converted. Garuda, ArcoLinux and other ID_LIKE=arch systems need --force-derivative (their own
+# repositories can conflict with Sunshine's). Manjaro (own branches and repositories), SteamOS (read-only image), Artix and other systems
+# without systemd, and anything that is not Arch based are refused with a reason; nothing is changed. The boot menu is regenerated only for
+# GRUB; systemd-boot and rEFInd are left alone (with a note). --no-boot leaves the boot menu alone.
+# The channel: the address is chosen in this order: --repo-url / SUNSHINE_REPO_URL, the installed channels.conf (sunshine-keyring), the newest
+# repo-YYYYx release of tak0dan/sunshineos-repo, SUNSHINE_REPO_MIRRORS (space separated), the pinned default; the first one that answers and
+# carries the pinned signing key wins. Packages and the database are always checked against that key (PackageRequired).
 # Unknown suns, moons and repositories are refused before anything is changed. Repository order: core, extra, multilib, chaotic-aur,
 # the optional ones, [sunshine] LAST (sunshine-repo ensure keeps it so). sunshine-app-* wrapper packages (gone upstream-first: an app is its
 # upstream package) are replaced: the packages they depended on stay, only the wrapper is removed.
@@ -19,20 +28,21 @@ set -uo pipefail
 # This script runs on systems that have nothing of Sunshine yet, so it carries the address and the key fingerprint itself
 # (the same values as channels.conf and the pins of the sunshine-keyring package; scripts/check-channels.sh compares them).
 REPO_URL=${SUNSHINE_REPO_URL:-https://github.com/tak0dan/sunshineos-repo/releases/download/repo-2026d}
+DEFAULT_REPO_URL=https://github.com/tak0dan/sunshineos-repo/releases/download/repo-2026d
 REPO_KEY=D529E172B85954614BE625CDA74372511A583EBA
 ORIG=("$@")
-DRY=0; LOOP=0; CONVERT=0; HYPR=1; FORCE=0; THEME_ONLY=0; LIST_SUNS=0
+DRY=0; LOOP=0; CONVERT=0; HYPR=1; FORCE=0; THEME_ONLY=0; LIST_SUNS=0; UNDO=0; NOBOOT=0; REPO_URL_SET=${SUNSHINE_REPO_URL:+1}
 SUN=""; MOONS=""; REPOS=""
 ROOT=${SUNSHINE_CONVERGE_ROOT:-}
 while [ $# -gt 0 ]; do case "$1" in
   --dry-run) DRY=1;; --loop) LOOP=1;; --convert) CONVERT=1;; --no-hyprland) HYPR=0;; --force-derivative) FORCE=1;;
-  --theme-only) THEME_ONLY=1;; --list-suns) LIST_SUNS=1;;
+  --theme-only) THEME_ONLY=1;; --undo) UNDO=1;; --no-boot) NOBOOT=1;; --list-suns) LIST_SUNS=1;;
   --sun) SUN=${2:?--sun needs a name}; shift;;
   --moons) MOONS=${2:?--moons needs a comma separated list}; shift;;
   --repos) REPOS=${2:?--repos needs a comma separated list}; shift;;
-  --repo-url) REPO_URL=${2:?}; shift;;
+  --repo-url) REPO_URL=${2:?}; REPO_URL_SET=1; shift;;
   --root) ROOT=${2:?}; shift;;
-  -h|--help) sed -n 2,17p "$0"; exit 0;;
+  -h|--help) sed -n 2,28p "$0"; exit 0;;
   *) echo "unknown option: $1" >&2; exit 2;; esac; shift; done
 ROOT=${ROOT%/}
 # Paths and tools; the defaults are the real system, tests point them at a fake root or at stubs.
@@ -118,32 +128,205 @@ act()  { [ "$DRY" = 1 ] && { printf '  %s…%s would: %s\n' "$D" "$N" "$*"; chan
 PAC="pacman --noconfirm --disable-download-timeout"
 log() { printf '\n%s☀ %s%s\n' "$Y" "$*" "$N"; }
 
+# ---- the channel: the first address that answers and carries the pinned signing key (see the header)
+CHANNEL_PICKED=
+probe_channel() {   # URL: the database answers and the published keyring holds the pinned key
+  local u=$1 t rc=1; t=$(mktemp -d) || return 1
+  if curl --proto '=https' --tlsv1.2 -fLsS --retry 1 --max-time 25 "$u/sunshine.gpg" -o "$t/k.gpg" &&
+     curl --proto '=https' --tlsv1.2 -fLsSI --retry 1 --max-time 25 "$u/sunshine.db" -o /dev/null &&
+     gpg --homedir "$t" --batch --quiet --import "$t/k.gpg" 2>/dev/null &&
+     gpg --homedir "$t" --batch --with-colons --list-keys "$REPO_KEY" 2>/dev/null | grep -q '^pub'; then rc=0; fi
+  gpgconf --homedir "$t" --kill all 2>/dev/null; rm -rf "$t"; return $rc
+}
+channel_candidates() {
+  local c=$ROOT/usr/share/sunshine/channels.conf m
+  [ -f "$c" ] && sed -n 's/^SUNSHINE_REPO_URL=//p' "$c" | tail -n1
+  [ -f "$CONF" ] && awk '/^\[sunshine\]/{f=1;next} /^\[/{f=0} f&&/^Server/{print $3; exit}' "$CONF"
+  curl --proto '=https' --tlsv1.2 -fsS --max-time 15 'https://api.github.com/repos/tak0dan/sunshineos-repo/releases?per_page=30' 2>/dev/null |
+    grep -o '"tag_name": *"repo-[0-9]\{4\}[a-z]\?"' | sed 's/.*"\(repo-[^"]*\)"/\1/' | sort -r | head -n3 |
+    sed 's|^|https://github.com/tak0dan/sunshineos-repo/releases/download/|'
+  for m in ${SUNSHINE_REPO_MIRRORS:-}; do echo "$m"; done
+  echo "$DEFAULT_REPO_URL"
+}
+pick_channel() {   # sets REPO_URL; returns 1 when no candidate works
+  [ -n "$REPO_URL_SET" ] || [ -n "$CHANNEL_PICKED" ] && return 0
+  local u; while read -r u; do
+    [ -n "$u" ] || continue
+    if probe_channel "$u"; then REPO_URL=$u; CHANNEL_PICKED=1; echo "$u" > "$STATE/channel" 2>/dev/null
+      [ "$u" = "$DEFAULT_REPO_URL" ] || printf '  %schannel: %s%s\n' "$D" "$u" "$N"; return 0; fi
+    printf '  %s(channel %s did not answer or is not signed by the pinned key)%s\n' "$D" "$u" "$N"
+  done < <(channel_candidates | awk '!s[$0]++')
+  return 1
+}
+
+# ---- what kind of system this is
+classify() {   # sets VERDICT=ok|force|refuse and WHY
+  local all=" ${ID:-} ${ID_LIKE:-} "; VERDICT=ok; WHY=
+  case "$all" in
+    *" sunshine "*|*" sunshineos "*) ;;
+    *" manjaro "*|*" biglinux "*) VERDICT=refuse; WHY="Manjaro has its own repositories and release branches; Sunshine's packages are built against Arch's and the two cannot be mixed safely";;
+    *" steamos "*|*" holo "*) VERDICT=refuse; WHY="SteamOS has a read-only image root that updates replace";;
+    *" artix "*) VERDICT=refuse; WHY="Artix has no systemd by default and Sunshine OS is systemd only";;
+    *" arch "*) case "${ID:-}" in arch|endeavouros|cachyos) ;; *) VERDICT=force; WHY="${PRETTY_NAME:-this system} is an Arch derivative with its own repositories, which can conflict with Sunshine's";; esac;;
+    *) VERDICT=refuse; WHY="not an Arch based system (ID=${ID:-?})";;
+  esac
+}
+bootloader() {   # grub | systemd-boot | refind | unknown
+  if [ -f "$ROOT/boot/grub/grub.cfg" ]; then echo grub
+  elif [ -d "$ROOT/boot/loader/entries" ] || [ -d "$ROOT/efi/loader/entries" ] || [ -d "$ROOT/boot/efi/loader/entries" ]; then echo systemd-boot
+  elif [ -e "$ROOT/boot/EFI/refind" ] || [ -e "$ROOT/boot/efi/EFI/refind" ] || [ -e "$ROOT/efi/EFI/refind" ] || [ -f "$ROOT/boot/refind_linux.conf" ]; then echo refind
+  else echo unknown; fi
+}
+in_container() { [ -e /run/.containerenv ] || [ -e /.dockerenv ] || { command -v systemd-detect-virt >/dev/null && systemd-detect-virt -cq 2>/dev/null; }; }
+
+# ---- the record of the system as it was, made once before the first change (rollback: --undo)
+PRE=$STATE/pre-conversion
+record_state() {
+  [ -f "$PRE/done" ] && return 0
+  mkdir -p "$PRE" || return 1
+  local f; for f in usr/lib/os-release etc/pacman.conf etc/pacman.d/mirrorlist etc/default/grub boot/grub/grub.cfg etc/fstab; do
+    [ -f "$ROOT/$f" ] && { mkdir -p "$PRE/files/$(dirname "$f")"; cp -aL "$ROOT/$f" "$PRE/files/$f" 2>/dev/null; }; done
+  [ -d "$ROOT/etc/sddm.conf.d" ] && { mkdir -p "$PRE/files/etc"; cp -a "$ROOT/etc/sddm.conf.d" "$PRE/files/etc/" 2>/dev/null; }
+  pacman -Q 2>/dev/null > "$PRE/packages.txt"; pacman -Qqe 2>/dev/null > "$PRE/explicit.txt"
+  readlink "$ROOT/etc/systemd/system/display-manager.service" > "$PRE/display-manager" 2>/dev/null
+  echo "${ID:-?} $(bootloader)" > "$PRE/system"
+  local snap=
+  if command -v snapper >/dev/null && snapper list-configs 2>/dev/null | grep -qw root; then
+    snap=$(snapper -c root create -d "Sunshine OS conversion: before" -p 2>/dev/null) && echo "$snap" > "$PRE/snapper-snapshot"; fi
+  cat > "$PRE/RESTORE.txt" <<EOT
+State of this system before sunshine-converge changed it. Files are under files/ (same paths as on the system).
+  sudo sunshine-converge --undo     puts back os-release, pacman.conf, the mirrorlist, the GRUB menu and the login manager link,
+                                    and turns off the units converge turned on. It removes no package and no file of yours.
+  packages.txt / explicit.txt       what was installed before; compare with: pacman -Qqe | diff explicit.txt -
+  snapper-snapshot                  the root snapshot made before (when snapper is set up), if the file exists
+EOT
+  touch "$PRE/done"
+}
+undo() {
+  [ -f "$PRE/done" ] || { echo "no record of a conversion in $PRE: nothing to put back"; exit 2; }
+  local f rc=0
+  for f in usr/lib/os-release etc/pacman.conf etc/pacman.d/mirrorlist; do
+    [ -f "$PRE/files/$f" ] && { [ "$DRY" = 1 ] && echo "would restore /$f" || { cp -a "$ROOT/$f" "$ROOT/$f.sunshine" 2>/dev/null; cp -a "$PRE/files/$f" "$ROOT/$f" && echo "restored /$f"; }; }; done
+  local g=boot/grub/grub.cfg
+  if [ -f "$PRE/files/$g" ] && [ "$DRY" = 0 ]; then
+    if command -v grub-script-check >/dev/null && ! grub-script-check "$PRE/files/$g" 2>/dev/null; then echo "the recorded GRUB menu does not pass grub-script-check: left alone"; rc=2
+    else cp -a "$ROOT/$g" "$ROOT/$g.sunshine" 2>/dev/null; cp -a "$PRE/files/$g" "$ROOT/$g" && echo "restored /$g"; fi; fi
+  [ "$DRY" = 0 ] && [ -x /usr/bin/sunshine-sddm-theme ] && /usr/bin/sunshine-sddm-theme ${ROOT:+--root "$ROOT"} undo >/dev/null 2>&1 && echo "login theme undone"
+  if [ -f "$STATE/enabled-by-converge" ] && [ "$DRY" = 0 ] && [ -d /run/systemd/system ]; then
+    while read -r f; do [ -n "$f" ] && systemctl disable "$f" >/dev/null 2>&1 && echo "disabled $f"; done < "$STATE/enabled-by-converge"; fi
+  dm=$(cat "$PRE/display-manager" 2>/dev/null); [ -n "$dm" ] && echo "login manager before: $(basename "$dm") (switch with: sudo systemctl enable --force $(basename "$dm"))"
+  [ -f "$PRE/snapper-snapshot" ] && echo "root snapshot before the conversion: $(cat "$PRE/snapper-snapshot") (snapper -c root list)"
+  echo "packages stay installed: remove them yourself if you want (list before: $PRE/explicit.txt)"
+  exit $rc
+}
+[ "$UNDO" = 1 ] && undo
+enable_unit() {   # enable a unit that exists and remember it for --undo; say so when the installed packages do not ship it
+  local scope=$1 u=$2
+  if ! systemctl $scope cat "$u" >/dev/null 2>&1; then printf '  %s·%s %s is not shipped by the installed packages (this channel does not carry it yet)\n' "$D" "$N" "$u"; return 0; fi
+  systemctl $scope is-enabled --quiet "$u" 2>/dev/null && { ok "$u enabled"; return 0; }
+  act "enable $u" && { systemctl $scope enable "$u" >/dev/null 2>&1 && { did "$u enabled"; echo "$u" >> "$STATE/enabled-by-converge"; } || need "could not enable $u"; }
+}
+
+# The care framework (sunshine-care, sunshine-selfheal and their units) arrives with the packages; this step only checks it and turns it on.
+# Each part is optional: a channel that does not carry it yet is reported, never faked.
+framework() {
+  log "4e. The care framework"
+  if ! pacman -Qq sunshine-care >/dev/null 2>&1; then
+    if [ "$DRY" = 0 ] && pacman -Sl sunshine 2>/dev/null | grep -q ' sunshine-care '; then
+      act "install sunshine-care" && { $PAC -S --needed sunshine-care >$TMPD/sunshine-converge-care.log 2>&1 && did "sunshine-care installed" || need "sunshine-care: $(grep -m1 -iE 'error|conflict' $TMPD/sunshine-converge-care.log | cut -c1-120)"; }
+    else printf '  %s·%s sunshine-care is not in the channel %s yet\n' "$D" "$N" "$REPO_URL"; fi
+  fi
+  local tool=${SUNSHINE_SELFHEAL:-/usr/bin/sunshine-selfheal} care=${SUNSHINE_CARE:-/usr/bin/sunshine-care} rc
+  if [ -x "$tool" ]; then
+    "$tool" verify --quiet >/dev/null 2>&1; rc=$?
+    case $rc in
+      0) ok "sunshine-selfheal verify: the framework files are intact";;
+      3) printf '  %s·%s sunshine-selfheal: the installed packages carry no integrity manifest yet\n' "$D" "$N";;
+      *) act "repair the framework files (sunshine-selfheal repair)" && { "$tool" repair --quiet >/dev/null 2>&1
+           if "$tool" verify --quiet >/dev/null 2>&1; then did "framework files repaired"; else need "sunshine-selfheal verify still reports problems: run sunshine-selfheal repair"; fi; };;
+    esac
+  else printf '  %s·%s sunshine-selfheal is not installed (not in the installed sunshine-base yet)\n' "$D" "$N"; fi
+  if [ -x "$care" ]; then
+    if [ "$DRY" = 1 ]; then ok "sunshine-care present"
+    elif "$care" check >$TMPD/sunshine-converge-care-check.log 2>&1; then ok "sunshine-care check: clean"
+    else need "sunshine-care check reports problems (sunshine-care check): $(tail -n1 $TMPD/sunshine-converge-care-check.log | cut -c1-120)"; fi
+  fi
+}
+
+# The GRUB menu is rebuilt in a temporary file first, checked with grub-script-check, compared with the one in use, and only then put in
+# place (the old one stays as grub.cfg.pre-sunshine). Entries of other systems that the old menu had and the new one would lose (Windows,
+# other distributions: os-prober) stop the replacement. Only GRUB is touched.
+boot_menu() {
+  local cfg=$ROOT/boot/grub/grub.cfg mk=${SUNSHINE_MKCONFIG:-grub-mkconfig} chk=${SUNSHINE_SCRIPT_CHECK:-grub-script-check} new lost
+  if [ "$NOBOOT" = 1 ]; then ok "boot menu left alone (--no-boot)"; return; fi
+  if [ "$BOOTLOADER" != grub ]; then ok "boot menu: $BOOTLOADER, nothing to regenerate"; return; fi
+  command -v "$mk" >/dev/null || { ok "grub-mkconfig is not installed: boot menu left alone"; return; }
+  if [ "$DRY" = 1 ]; then act "regenerate the GRUB menu (backup, grub-script-check, other systems kept)"; return; fi
+  new=$(mktemp "$TMPD/sunshine-grub.XXXXXX") || return
+  if ! "$mk" -o "$new" >$TMPD/sunshine-converge-grub.log 2>&1; then need "grub-mkconfig failed, the boot menu is unchanged: $(tail -n1 $TMPD/sunshine-converge-grub.log | cut -c1-100)"; rm -f "$new"; return; fi
+  if ! "$chk" "$new" >>$TMPD/sunshine-converge-grub.log 2>&1; then need "the new GRUB menu does not pass grub-script-check, the boot menu is unchanged"; rm -f "$new"; return; fi
+  if cmp -s "$new" "$cfg"; then ok "GRUB menu is current"; rm -f "$new"; return; fi
+  # titles that belong to other systems: os-prober style "(on /dev/..)", Windows, boot managers, firmware entries
+  lost=$(comm -23 <(grep -oE "^[[:space:]]*menuentry '[^']*'" "$cfg" | sed "s/^[[:space:]]*//" | grep -E "\(on /dev/|Windows|Boot Manager|UEFI Firmware" | sort -u) \
+                  <(grep -oE "^[[:space:]]*menuentry '[^']*'" "$new" | sed "s/^[[:space:]]*//" | sort -u))
+  if [ -n "$lost" ]; then need "the new GRUB menu would drop entries of other systems, so it was not installed: $(echo "$lost" | head -n3 | tr '\n' ' ')(install os-prober and set GRUB_DISABLE_OS_PROBER=false in /etc/default/grub, then run again)"; rm -f "$new"; return; fi
+  cp -an "$cfg" "$cfg.pre-sunshine" 2>/dev/null
+  if cp "$new" "$cfg.sunshine-new" && mv -f "$cfg.sunshine-new" "$cfg"; then did "GRUB menu regenerated (old one kept as grub.cfg.pre-sunshine)"; else need "could not write $cfg"; fi
+  rm -f "$new"
+  # NixOS entry: its own generator, only when NixOS is installed
+  if [ -z "$ROOT" ] && [ -x /etc/grub.d/42_nixos ] && /etc/grub.d/42_nixos 2>/dev/null | grep -q menuentry && ! grep -q 'NixOS (auto-detected' "$cfg" 2>/dev/null; then
+    [ -x /usr/bin/sunshine-nixos-grub ] && /usr/bin/sunshine-nixos-grub && did "GRUB menu regenerated with NixOS"; fi
+}
+
 pass() {
 changed=0; problems=0
 
 log "Is this Arch?"
 . "$OSREL" 2>/dev/null
-case " ${ID:-} ${ID_LIKE:-} " in
-  *" sunshine "*|*" sunshineos "*) ok "already identifies as Sunshine OS";;
-  *" arch "*) if [ -f "${OSREL%/*}/arch-release" ] && [ "${ID:-}" = arch ]; then ok "Arch Linux";
-              elif [ "$FORCE" = 1 ]; then ok "Arch derivative (${ID:-?}), forced";
-              else need "this is ${PRETTY_NAME:-a derivative of Arch}: its own repositories can conflict with Sunshine's. Use --force-derivative to go on"; return; fi;;
-  *) need "not an Arch based system (ID=${ID:-?})"; return;;
+classify
+case "$VERDICT" in
+  refuse) need "refused: $WHY. Nothing was changed."; return;;
+  force) if [ "$FORCE" = 1 ]; then ok "Arch derivative (${ID:-?}), forced"; else need "$WHY. Use --force-derivative to go on"; return; fi;;
+  *) case " ${ID:-} ${ID_LIKE:-} " in *" sunshine "*|*" sunshineos "*) ok "already identifies as Sunshine OS";; *) ok "${PRETTY_NAME:-Arch Linux} (${ID:-arch})";; esac;;
 esac
+[ -x "${SUNSHINE_SYSTEMD:-$ROOT/usr/lib/systemd/systemd}" ] || { need "systemd is not installed: Sunshine OS is systemd only. Nothing was changed."; return; }
 command -v pacman >/dev/null || { need "pacman is missing"; return; }
+BOOTLOADER=$(bootloader)
+if [ "$CONVERT" = 1 ]; then
+  log "0. Preflight (--convert)"
+  free=$(df -Pk "${ROOT:-/}" 2>/dev/null | awk 'NR==2{print int($4/1048576)}')
+  [ "${free:-99}" -ge "${SUNSHINE_MIN_FREE_GB:-5}" ] && ok "free space on the system: ${free:-?} GiB" || { need "only ${free} GiB free: the packages and the Hyprland payload need ${SUNSHINE_MIN_FREE_GB:-5} GiB. Nothing was changed."; return; }
+  case "$BOOTLOADER" in
+    grub) ok "boot loader: GRUB (the menu is regenerated safely, other systems stay in it)";;
+    systemd-boot|refind) ok "boot loader: $BOOTLOADER: its entries are not touched (Sunshine's own boot menu entries exist for GRUB only)";;
+    *) ok "boot loader not recognised: the boot menu is left alone";;
+  esac
+  fstype=$(findmnt -no FSTYPE "${ROOT:-/}" 2>/dev/null); [ -n "$fstype" ] && ok "root file system: $fstype"
+  if [ -r /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c ] &&
+     [ "$(od -An -t u1 -j4 -N1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | tr -d ' ')" = 1 ]; then
+    ok "Secure Boot is on: the kernel, the boot loader and its signing are not changed by this tool"; fi
+fi
+# the record comes before the first change, also without --convert: installing sunshine-base regenerates the GRUB menu through its hook
+if [ "$DRY" = 0 ]; then
+  if [ -f "$PRE/done" ]; then ok "state before the conversion is recorded ($PRE)"
+  elif record_state; then did "state before the conversion recorded in $PRE (undo: sunshine-converge --undo)"
+  else need "cannot record the state before the conversion in $PRE: nothing was changed"; return; fi
+fi
 
 log "1. Package manager"
 if [ -e $ROOT/var/lib/pacman/db.lck ]; then
   if pgrep -x pacman >/dev/null; then need "a package operation is running right now: wait for it"; return
   else act "remove the stale lock" && { rm -f $ROOT/var/lib/pacman/db.lck; did "stale db.lck removed"; }; fi
 else ok "no lock file"; fi
-if pacman-key --list-keys 2>/dev/null | grep -q 'Arch Linux'; then ok "keyring has the Arch keys"
+# the Arch keys alone are not enough: trusting the Sunshine key needs the local signing key that pacman-key --init makes
+if pacman-key --list-keys 2>/dev/null | grep -q 'Arch Linux' && gpg --homedir $ROOT/etc/pacman.d/gnupg --no-permission-warning --lock-never --batch --with-colons --list-secret-keys 2>/dev/null | grep -q '^sec'; then ok "keyring has the Arch keys and the local signing key"
 else act "initialise the keyring" && { pacman-key --init >/dev/null 2>&1; pacman-key --populate archlinux >/dev/null 2>&1; did "keyring initialised"; }; fi
 if grep -qE '^\s*Server\s*=' $ROOT/etc/pacman.d/mirrorlist 2>/dev/null; then ok "mirrorlist has servers"
 else act "write a mirrorlist" && { cp -a $ROOT/etc/pacman.d/mirrorlist $ROOT/etc/pacman.d/mirrorlist.pre-sunshine 2>/dev/null
   printf 'Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch\nServer = https://mirror.rackspace.com/archlinux/$repo/os/$arch\n' > $ROOT/etc/pacman.d/mirrorlist; did "mirrorlist written"; }; fi
 
 log "2. The [sunshine] repository"
+if [ "$DRY" = 0 ] && ! pick_channel; then need "no Sunshine channel answers with the pinned signing key $REPO_KEY (checked: $(channel_candidates | awk '!s[$0]++' | tr '\n' ' ')). Is the network up?"; return; fi
 # pacman verifies this repository from the first download on: the one pinned key is trusted before it is added
 key_trusted() { [ "$(gpg --homedir $ROOT/etc/pacman.d/gnupg --no-permission-warning --lock-never --batch --with-colons --list-keys "$REPO_KEY" 2>/dev/null | awk -F: '$1=="pub"{print $2; exit}')" = f ]; }
 trust_repo_key() {
@@ -165,7 +348,7 @@ conf_sum() { md5sum "$CONF" 2>/dev/null | cut -d' ' -f1; }
 CONFBAK=$TMPD/sunshine-converge-pacman.conf.bak; cp -a "$CONF" "$CONFBAK" 2>/dev/null
 sync_dbs() {   # pacman -Sy; when it fails and pacman.conf was changed by this run, the old file comes back
   if $PAC -Sy >$TMPD/sunshine-converge-sy.log 2>&1; then return 0; fi
-  local why; why=$(grep -m1 -i 'error' $TMPD/sunshine-converge-sy.log | cut -c1-120)
+  local why; why=$(grep -m1 -E '^error' $TMPD/sunshine-converge-sy.log | cut -c1-120)
   if [ -f "$CONFBAK" ] && [ "$(md5sum < "$CONFBAK")" != "$(md5sum < "$CONF")" ]; then
     cp -a "$CONFBAK" "$CONF" && why="$why (pacman.conf restored)"; fi
   need "cannot reach the repositories: $why"; return 1
@@ -212,7 +395,7 @@ fi
 log "3. Up to date, and Sunshine's base"
 if [ "$DRY" = 0 ] && [ -n "$(pacman -Qu 2>/dev/null | head -1)" ]; then
   # a package installed on top of a half-upgraded system is the classic way to break Arch: upgrade first
-  if $PAC -Su >$TMPD/sunshine-converge-su.log 2>&1; then did "system upgraded"; else need "system upgrade failed: $(grep -m1 -i 'error' $TMPD/sunshine-converge-su.log | cut -c1-120)"; return; fi
+  if $PAC -Su >$TMPD/sunshine-converge-su.log 2>&1; then did "system upgraded"; else need "system upgrade failed: $(grep -m1 -E '^error' $TMPD/sunshine-converge-su.log | cut -c1-120)"; return; fi
 else ok "system is up to date"; fi
 if pacman -Qq sunshine-base >/dev/null 2>&1; then ok "sunshine-base installed ($(pacman -Q sunshine-base | cut -d' ' -f2))"
 else act "install sunshine-base" && { if $PAC -S --needed sunshine-base >$TMPD/sunshine-converge-b.log 2>&1; then did "sunshine-base installed"
@@ -246,7 +429,7 @@ if [ ${#want[@]} -gt 0 ]; then
 fi
 if [ "$HYPR" = 1 ]; then
   if ! pacman -Qq sunshine-payload >/dev/null 2>&1; then
-    act "install sunshine-payload" && { if $PAC -S --needed sunshine-payload >$TMPD/sunshine-converge-pl.log 2>&1; then did "sunshine-payload installed"; else need "sunshine-payload: $(grep -m1 -i error $TMPD/sunshine-converge-pl.log | cut -c1-120)"; fi; }
+    act "install sunshine-payload" && { if $PAC -S --needed sunshine-payload >$TMPD/sunshine-converge-pl.log 2>&1; then did "sunshine-payload installed"; else need "sunshine-payload: $(grep -m1 -E '^error' $TMPD/sunshine-converge-pl.log | cut -c1-120)"; fi; }
   fi
   if pacman -Qq sunshine-payload >/dev/null 2>&1; then
     have=$(cat $STATE/payload-version 2>/dev/null); wantv=$(pacman -Q sunshine-payload | cut -d' ' -f2)
@@ -306,11 +489,14 @@ if [ -n "$SUN" ]; then
   fi
 fi
 
+
 if [ "$CONVERT" = 1 ]; then
   log "5. System identity and services (--convert)"
-  if /usr/bin/sunshine-identity check --quiet 2>/dev/null; then ok "identity is Sunshine OS"
-  else act "apply the Sunshine identity" && { cp -an /usr/lib/os-release /usr/lib/os-release.pre-sunshine 2>/dev/null; /usr/bin/sunshine-identity apply --quiet && did "identity applied"; }; fi
-  if [ -d /run/systemd/system ]; then
+  ident=${SUNSHINE_IDENTITY:-/usr/bin/sunshine-identity}
+  if [ ! -x "$ident" ]; then need "sunshine-identity is missing (sunshine-base is not installed)"
+  elif "$ident" check --quiet ${ROOT:+--root "$ROOT"} 2>/dev/null; then ok "identity is Sunshine OS"
+  else act "apply the Sunshine identity" && { cp -an $ROOT/usr/lib/os-release $ROOT/usr/lib/os-release.pre-sunshine 2>/dev/null; "$ident" apply --quiet ${ROOT:+--root "$ROOT"} && did "identity applied" || need "sunshine-identity apply failed"; }; fi
+  if [ -z "$ROOT" ] && [ -d /run/systemd/system ]; then
     for u in NetworkManager.service; do
       systemctl cat "$u" >/dev/null 2>&1 || continue
       systemctl is-enabled --quiet "$u" 2>/dev/null && ok "$u enabled" || { act "enable $u" && { systemctl enable "$u" >/dev/null 2>&1 && did "$u enabled"; }; }
@@ -319,8 +505,18 @@ if [ "$CONVERT" = 1 ]; then
     case "$dm" in *sddm*) ok "display manager is SDDM";;
       "") act "enable SDDM" && { systemctl enable sddm.service >/dev/null 2>&1 && did "SDDM enabled"; };;
       *) need "another display manager is enabled ($(basename "$dm")); switch with: sudo systemctl enable --force sddm.service";; esac
-    systemctl --global is-enabled sunshine-update-notifier.timer >/dev/null 2>&1 || { act "enable the update notifier" && { systemctl --global enable sunshine-update-notifier.timer >/dev/null 2>&1; did "update notifier enabled"; }; }
-  else ok "no systemd running (container?): services skipped"; fi
+    # what the installed system of the ISO has on: the health and care timers, the update notifier, the btrfs maintenance (btrfs only)
+    for u in sunshine-health.timer sunshine-care-light.timer sunshine-care-deep.timer sunshine-care-selfheal.path sunshine-care-boot.service; do enable_unit "" "$u"; done
+    for u in sunshine-update-notifier.timer sunshine-care-updates.timer sunshine-care-notify.path; do enable_unit "--global" "$u"; done
+    if [ "$(findmnt -no FSTYPE /)" = btrfs ] && [ -x /usr/bin/sunshine-btrfs-timers ]; then
+      systemctl is-enabled --quiet sunshine-btrfs-balance.timer 2>/dev/null && ok "btrfs maintenance timers enabled" || { act "enable the btrfs maintenance timers" && { /usr/bin/sunshine-btrfs-timers / >/dev/null 2>&1 && did "btrfs maintenance timers enabled" || need "btrfs maintenance timers could not be enabled"; }; }
+    fi
+  else ok "no systemd running (container or chroot): services skipped"; fi
+  if [ -z "$ROOT" ] && [ -x /usr/bin/sunshine-toolsync ] && [ "$DRY" = 0 ] && [ -d /run/systemd/system ]; then
+    if /usr/bin/sunshine-toolsync verify >/dev/null 2>&1 || [ -f "$STATE/toolsync-done" ]; then ok "signed tools (tools channel) in place"
+    elif /usr/bin/sunshine-toolsync update >$TMPD/sunshine-converge-tools.log 2>&1; then touch "$STATE/toolsync-done"; did "signed tools synced from the tools channel"
+    else printf '  %s·%s the tools channel could not be synced (%s); the packaged tools are used\n' "$D" "$N" "$(tail -n1 $TMPD/sunshine-converge-tools.log | cut -c1-80)"; fi
+  fi
   log "6. Sunshine login theme (--convert)"
   theme=$(theme_tool)
   if [ -z "$theme" ]; then need "sunshine-sddm-theme is missing (update sunshine-base)"
@@ -330,11 +526,9 @@ if [ "$CONVERT" = 1 ]; then
       did "Sunshine SDDM login theme selected"; printf '%s\n' "$out" | sed -n '/^undo:/p' | sed 's/^/    /'
     else need "login theme: $out"; fi; }; fi
   log "7. Boot menu (--convert)"
-  if [ -f /boot/grub/grub.cfg ] && command -v grub-mkconfig >/dev/null; then
-    if /etc/grub.d/42_nixos 2>/dev/null | grep -q menuentry && ! grep -q 'NixOS (auto-detected' /boot/grub/grub.cfg; then
-      act "add NixOS to the GRUB menu" && { /usr/bin/sunshine-nixos-grub && did "GRUB menu regenerated with NixOS"; }; else ok "GRUB menu needs nothing"; fi
-  fi
+  boot_menu
 fi
+framework
 }
 
 # ---- run
@@ -345,8 +539,8 @@ for i in 1 2 3 4 5 6; do
   if [ "$problems" = 1 ]; then echo; echo "${R}Needs your attention (see above).${N}"; exit 2; fi
   if [ "$changed" = 0 ]; then echo; echo "${G}Done: nothing left to do. This is Sunshine OS$([ "$CONVERT" = 1 ] || echo " (run with --convert for identity, services and the boot menu)").${N}"; exit 0; fi
   [ "$LOOP" = 1 ] || { echo; echo "Changes were made; run it again to check the result (or use --loop)."; exit 1; }
-  [ "$prev" = "$(pacman -Qq | md5sum)$(cat $STATE/converge-skipped 2>/dev/null | md5sum)" ] && { echo "no progress between two passes: stopping"; exit 2; }
-  prev="$(pacman -Qq | md5sum)$(cat $STATE/converge-skipped 2>/dev/null | md5sum)"
+  [ "$prev" = "$(pacman -Q | md5sum)$(cat $STATE/converge-skipped 2>/dev/null | md5sum)" ] && { echo "no progress between two passes: stopping"; exit 2; }
+  prev="$(pacman -Q | md5sum)$(cat $STATE/converge-skipped 2>/dev/null | md5sum)"
 done
 [ "$DRY" = 1 ] && { echo; echo "(dry run: nothing was changed)"; exit $((changed)); }
 echo "still changing after 6 passes: run it again"; exit 1

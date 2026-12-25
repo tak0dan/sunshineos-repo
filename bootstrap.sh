@@ -9,6 +9,7 @@ set -eu
 command -v pacman >/dev/null || { echo "this is not an Arch based system"; exit 1; }
 command -v curl >/dev/null || pacman -Sy --noconfirm curl
 tmp=$(mktemp); trap 'rm -f "$tmp"' EXIT
-curl -fsSL https://raw.githubusercontent.com/tak0dan/sunshineos-repo/main/overlay/usr/bin/sunshine-converge -o "$tmp"
+# SUNSHINE_CONVERGE_REF pins the converter to a tag or commit (default: main). Everything it installs is signed with the pinned key.
+curl --proto '=https' --tlsv1.2 -fsSL "https://raw.githubusercontent.com/tak0dan/sunshineos-repo/${SUNSHINE_CONVERGE_REF:-main}/overlay/usr/bin/sunshine-converge" -o "$tmp"
 chmod +x "$tmp"
 exec bash "$tmp" "$@"
