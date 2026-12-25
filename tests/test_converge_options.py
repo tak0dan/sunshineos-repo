@@ -33,7 +33,7 @@ case "$1" in
 esac
 '''
 KEY = '#!/bin/sh\necho "$0 $*" >> $FAKE/calls\ncase "$1" in --list-keys) echo "uid Arch Linux";; esac\nexit 0\n'
-GPG = '#!/bin/sh\necho "pub:f:255:22:D3967EB8630509CB:1:::-:::scESC:"\n'
+GPG = '#!/bin/sh\necho "pub:f:255:22:D3967EB8630509CB:1:::-:::scESC:"\necho "sec:u:255:22:D3967EB8630509CB:1:::-:::scESC:"\n'
 # the repository tool: the order is core, extra, multilib, chaotic-aur, optional ones, [sunshine] last
 REPOTOOL = r'''#!/usr/bin/env bash
 echo "sunshine-repo $*" >> $FAKE/calls
@@ -111,7 +111,7 @@ class Converge(unittest.TestCase):
         self.script(self.fake / "flavor-stub", FLAVOR)
         self.env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "FAKE": str(self.fake), "BIN": str(self.bin),
                     "SUNSHINE_PACMAN_CONF": str(self.conf), "SUNSHINE_STATE": str(self.root / "var/lib/sunshine"),
-                    "SUNSHINE_CONVERGE_TMP": str(t), "SUNSHINE_REPO_URL": "https://example.invalid/r",
+                    "SUNSHINE_CONVERGE_TMP": str(t), "SUNSHINE_SYSTEMD": "/bin/true", "SUNSHINE_REPO_URL": "https://example.invalid/r",
                     "SUNSHINE_REPOS_DATA": str(t / "none.toml"),
                     "SUNSHINE_FLAVOR_TOOL": str(t / "absent"), "SUNSHINE_REPO_TOOL": str(t / "absent"), "SUNSHINE_REPOS_TOOL": str(t / "absent")}
 

@@ -9,7 +9,7 @@ SRC=${1:?path to the SunshineOS checkout}
 OUT=$(cd "$(dirname "$0")/.." && pwd)/package-list
 strip() { sed 's/#.*//' "$1" | awk 'NF{print $1}'; }
 { echo "# Generated from SunshineOS/profile/packages.x86_64 by scripts/gen-lists.sh; edit the source list, not this file."
-  strip "$SRC/profile/packages.x86_64" | sed -n '/^plasma-desktop$/,$p' | grep -Ev '^(calamares|archinstall)$' | awk '!s[$0]++'; } > "$OUT/desktop.txt"
+  sed '/^# --- Offline completeness/,$d' "$SRC/profile/packages.x86_64" | sed 's/#.*//' | awk 'NF{print $1}' | sed -n '/^plasma-desktop$/,$p' | grep -Ev '^(calamares|archinstall)$' | awk '!s[$0]++'; } > "$OUT/desktop.txt"
 { echo "# Generated from SunshineOS/hyprland/packages.txt by scripts/gen-lists.sh."
   strip "$SRC/hyprland/packages.txt" | awk '!s[$0]++'; } > "$OUT/hyprland.txt"
 wc -l "$OUT"/*.txt

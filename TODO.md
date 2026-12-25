@@ -85,3 +85,19 @@ Order matters: each stage works on its own and is tested in a throwaway Arch con
 - [ ] Publishing: a script that compares every package in the ISO list with the channel and the AUR and reports which are newer or missing (do this as a check, not an automatic upload).
 - [ ] Channel size: watch the 2 GiB per asset limit; document the second-mirror plan.
 - [ ] README: describe update-3 contents and how clients verify the signature.
+
+## Verification status (converter, 2026-12-25)
+Verified:
+- `python3 -m unittest discover -s tests` : 50 tests OK (stubs and fake roots: options, channel pins, system classification, record and `--undo`, GRUB rebuild with backup / `grub-script-check` / lost other-OS entries, care framework step, SDDM theme, wrapper migration, release scripts).
+- `scripts/check-channels.sh ../SunshineOS`: addresses, key, recipes, the SDDM helper and `package-list/` agree with SunshineOS main.
+- Real run in an `archlinux` container against the real GitHub channel `repo-2026d` (`--convert --no-hyprland`, package lists left empty): the pinned 2026-D key was imported from the published `sunshine.gpg` and verified by fingerprint,
+  `[sunshine]` added with `PackageRequired`, the system upgraded, `sunshine-base 0.9-96` and its dependencies installed from the signed channel, identity applied, SDDM theme selected, the record in `pre-conversion` written.
+  That run exposed two bugs, both fixed: the Arch keyring of a fresh system had no local signing key (key trust failed), and a pass that only upgraded versions was reported as "no progress".
+- `grub-script-check` is real in the container; `grub-mkconfig` cannot run without a real disk, so the rebuild logic is tested with stubs.
+Not verified (needs a real VM with a GRUB boot, BIOS and UEFI, and more disk than the container runs had):
+- the second run exiting 0 and `pacman -Qk` of all `sunshine-*` against the real channel after the fix (the stubbed test covers the no-op),
+- the full package lists (several GB) and the Hyprland payload on a real system, services and timers on a running systemd, reboot into the converted system,
+- the other-distribution images (EndeavourOS, CachyOS: only the classification is tested; `cachyos/cachyos` exists locally but was not run for lack of disk).
+Waiting for the channel (the converter reports these, it cannot invent them): `repo-2026d` still has `sunshine-base 0.9-96`, `sunshine-health 1.0.0-8` and `sunshine-update-14`; it has no `sunshine-care`, `sunshine-migration`,
+`odsync`, no `sunshine-selfheal`, no care units and hooks, no `ui` design layer. `tools-2026d` is from 2026-12-12. Publish order: `sunshine-care`, `sunshine-migration`, `odsync`, then `sunshine-base` 0.9-98 and the rest.
+Known: the SDDM drop-ins and the identity hook of `sunshine-base` act on install even without `--convert`; the SunshineOS GRUB power/reboot/firmware entries and the text-installer fix arrive through the packages, so they appear once those are published.

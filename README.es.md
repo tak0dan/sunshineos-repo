@@ -55,20 +55,64 @@ pacman sigue las redirecciones de las publicaciones, así que `pacman -Sy sunshi
 
 ## Cómo un sistema Arch se convierte en Sunshine OS
 
-`sunshine-doctor --fix` compara la máquina con un estado deseado y repara una cosa cada vez. Cada paso es
-idempotente, de modo que ejecutarlo en bucle hasta que termine con 0 converge cualquier sistema Arch, incluso uno roto que solo tenga
-pacman (la misma idea que `garuda-health --fix`).
+```sh
+curl -fsSL https://raw.githubusercontent.com/tak0dan/sunshineos-repo/main/bootstrap.sh | sudo sh -s -- --loop --convert
+```
+
+`sunshine-converge` compara la máquina con un estado deseado y repara una cosa cada vez. Cada paso es idempotente, de modo que ejecutarlo en bucle
+hasta que termine con 0 converge cualquier sistema Arch compatible, incluso uno roto que solo tenga pacman (la misma idea que `garuda-health --fix`).
+Toma todo de los paquetes firmados (`sunshine-base` y los paquetes de los que depende); los únicos archivos propios son el convertidor, el
+aplicador de contenido, el ayudante de SDDM y la migración de envoltorios, que `sunshine-base` también incluye. `SUNSHINE_CONVERGE_REF=<etiqueta o commit> sh bootstrap.sh`
+fija el propio convertidor.
 
 | Paso | Qué hace cierto | Necesita |
 |------|--------------------|-------|
-| 1 | pacman funciona: sin bloqueo obsoleto, llavero de claves inicializado, los espejos responden, sin actualización a medias | pacman |
-| 2 | primero se verifica la clave de firma y luego se ordenan los repositorios en `pacman.conf`: core, extra, multilib, chaotic-aur, repositorios opcionales, `[sunshine]` al final (`sunshine-repo ensure`); si falla la sincronización de la base de datos se restaura `pacman.conf` | pacman |
-| 3 | `sunshine-base` (y `sunshine-update`) se instalan desde `[sunshine]` como cualquier paquete | el repositorio del paso 2 |
-| 4 | configuraciones, hooks, scripts y la tienda en su sitio; servicios activados; antiguos envoltorios `sunshine-app-*` sustituidos (4b), repositorios opcionales (4c) y el Sun con sus Moons (4d) aplicados cuando se piden | `sunshine-base` |
-| 5 | identidad (`os-release`, `issue`, marca) restaurada; initramfs y menú de GRUB reconstruidos (incluida la entrada de NixOS) | todo lo anterior |
+| 0 (`--convert`) | el sistema es compatible, hay 5 GiB libres, se reconoce el cargador de arranque; el estado previo al primer cambio se guarda en `/var/lib/sunshine/pre-conversion` | |
+| 1 | pacman funciona: sin bloqueo obsoleto, llavero de claves y su clave de firma local inicializados, los espejos responden | pacman |
+| 2 | se elige el canal, la clave de firma fijada se verifica y se acepta como de confianza, y luego `[sunshine]` se pone al final de `pacman.conf` (`PackageRequired DatabaseOptional`, igual que la ISO); si falla la sincronización de la base de datos se restaura `pacman.conf` | red |
+| 3 | el sistema se actualiza (nunca una actualización parcial), se instala `sunshine-base` | el repositorio del paso 2 |
+| 4 | las listas de paquetes (`/usr/share/sunshine/package-lists`, de `sunshine-base`), el contenido de Hyprland, antiguos envoltorios `sunshine-app-*` sustituidos, repositorios opcionales, el Sun y las Moons; 4e: el marco de cuidado (abajo) | `sunshine-base` |
+| 5-7 (`--convert`) | identidad (`os-release`, `issue`), servicios y temporizadores, el tema de inicio de sesión de Sunshine para SDDM, el menú de GRUB | todo lo anterior |
 
-Reglas: nunca elimina tus paquetes ni tus archivos; no toca el cargador de arranque ni las particiones salvo que se indique
-`--convert`; cada paso imprime lo que cambió, y un paso que no cambia nada significa «hecho».
+### Sistemas compatibles
+
+| Sistema | Resultado |
+|---|---|
+| Arch Linux, EndeavourOS, CachyOS | convertido |
+| Garuda y otros sistemas con `ID_LIKE=arch` | solo con `--force-derivative` (sus repositorios pueden entrar en conflicto con los de Sunshine) |
+| Manjaro (y BigLinux), SteamOS, Artix y otros sistemas sin systemd, cualquier cosa que no se base en Arch | rechazado con el motivo; no se cambia nada |
+| GRUB | el menú se reconstruye: menú nuevo hecho en un archivo temporal, `grub-script-check`, copia `grub.cfg.pre-sunshine`; si el menú nuevo perdiera entradas de otros sistemas (Windows, otro Linux; os-prober) no se instala y se te dice qué activar |
+| systemd-boot, rEFInd, cargadores desconocidos | se dejan como están, con una nota (las entradas propias del menú de arranque de Sunshine existen solo para GRUB); `--no-boot` hace lo mismo en GRUB |
+| Secure Boot | no se toca: el kernel, el cargador de arranque y sus firmas siguen siendo tuyos |
+| raíz btrfs | se activan los temporizadores de mantenimiento de btrfs (la ISO hace lo mismo); ext4 y otros no necesitan nada |
+
+### El canal y la clave
+
+Los canales firmados son `repo-2026d` (paquetes) y `tools-2026d` (herramientas), clave `D529E172B85954614BE625CDA74372511A583EBA` (2026-D).
+El convertidor fija solo esa huella. La dirección se elige en este orden: `--repo-url`, el `channels.conf` instalado de `sunshine-keyring`,
+la versión `repo-YYYYx` más reciente de este repositorio, `SUNSHINE_REPO_MIRRORS`, el valor por defecto fijado; gana la primera que responde y cuyo
+archivo de clave publicado contiene la clave fijada (las demás se omiten con un mensaje). Todavía no existe un segundo espejo público. Los paquetes se comprueban siempre
+(`PackageRequired`); nunca se confía en la clave sin la huella.
+
+### Antes del primer cambio, y deshacer
+
+Antes de cambiar nada, `/var/lib/sunshine/pre-conversion` recibe `os-release`, `pacman.conf`, la lista de espejos, `/etc/default/grub`, `grub.cfg`,
+`fstab`, los drop-ins de SDDM, las listas de paquetes, el enlace del gestor de inicio de sesión y (cuando snapper está configurado para `/`) una instantánea de la raíz. `sudo sunshine-converge --undo`
+devuelve los archivos a su sitio (el menú de GRUB solo si pasa `grub-script-check`), deshace el tema de inicio de sesión y desactiva las unidades que converge activó.
+No elimina ningún paquete ni ningún archivo tuyo.
+
+### El marco de cuidado (paso 4e)
+
+Cuando los paquetes instalados lo incluyen: se instala `sunshine-care`, `sunshine-selfheal verify` debe terminar con 0 (si no, se ejecuta `repair` y luego
+verify otra vez), `sunshine-care check` debe salir limpio, y con `--convert` se activan las unidades de cuidado, salud y notificador de actualizaciones. Lo que los paquetes
+instalados todavía no incluyen se informa (líneas `·`), nunca se finge.
+
+Reglas: nunca elimina tus paquetes ni tus archivos; no toca el cargador de arranque ni las particiones salvo que se indique `--convert`; cada paso imprime
+lo que cambió, y un paso que no cambia nada significa «hecho». Estado de salida: 0 hecho, 1 algo cambió, 2 algo te necesita.
+
+### Verificado, y no
+
+Véase [TODO.md](TODO.md) (sección «Verification status»).
 
 ### Opciones
 
