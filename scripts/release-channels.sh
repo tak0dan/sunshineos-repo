@@ -31,7 +31,7 @@ mkdir -p "$work" "$assets"
 
 # --- the packages: current ones, and the trust packages must match this checkout (a stale build would pin other keys)
 shopt -s nullglob
-for p in "$packages"/*.pkg.tar.zst; do case $p in *-debug-*|*/calamares-*) ;; *) cp "$p" "$work/";; esac; done
+for p in "$packages"/*.pkg.tar.zst; do case $p in *-debug-*) ;; *) cp "$p" "$work/";; esac; done
 only() {   # only NAME: the one package file of that name
   local f found=()
   for f in "$work/$1"-*.pkg.tar.zst; do [ "$(bsdtar -xOf "$f" .PKGINFO | sed -n 's/^pkgname = //p')" = "$1" ] && found+=("$f"); done
