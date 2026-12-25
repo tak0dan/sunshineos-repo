@@ -60,7 +60,7 @@ curl -fsSL https://raw.githubusercontent.com/tak0dan/sunshineos-repo/main/bootst
 ```
 
 `sunshine-converge` compara la máquina con un estado deseado y repara una cosa cada vez. Cada paso es idempotente, de modo que ejecutarlo en bucle
-hasta que termine con 0 converge cualquier sistema Arch compatible, incluso uno roto que solo tenga pacman (la misma idea que `garuda-health --fix`).
+hasta que termine con 0 converge cualquier sistema Arch compatible, incluso uno roto que solo tenga pacman.
 Toma todo de los paquetes firmados (`sunshine-base` y los paquetes de los que depende); los únicos archivos propios son el convertidor, el
 aplicador de contenido, el ayudante de SDDM y la migración de envoltorios, que `sunshine-base` también incluye. `SUNSHINE_CONVERGE_REF=<etiqueta o commit> sh bootstrap.sh`
 fija el propio convertidor.
