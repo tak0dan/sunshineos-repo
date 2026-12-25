@@ -213,7 +213,7 @@ undo() {
     else cp -a "$ROOT/$g" "$ROOT/$g.sunshine" 2>/dev/null; cp -a "$PRE/files/$g" "$ROOT/$g" && echo "restored /$g"; fi; fi
   [ "$DRY" = 0 ] && [ -x /usr/bin/sunshine-sddm-theme ] && /usr/bin/sunshine-sddm-theme ${ROOT:+--root "$ROOT"} undo >/dev/null 2>&1 && echo "login theme undone"
   if [ -f "$STATE/enabled-by-converge" ] && [ "$DRY" = 0 ] && [ -d /run/systemd/system ]; then
-    while read -r f; do [ -n "$f" ] && systemctl disable "$f" >/dev/null 2>&1 && echo "disabled $f"; done < "$STATE/enabled-by-converge"; fi
+    while read -r f; do [ -n "$f" ] && { systemctl disable "$f" >/dev/null 2>&1 || systemctl --global disable "$f" >/dev/null 2>&1; } && echo "disabled $f"; done < "$STATE/enabled-by-converge"; fi
   dm=$(cat "$PRE/display-manager" 2>/dev/null); [ -n "$dm" ] && echo "login manager before: $(basename "$dm") (switch with: sudo systemctl enable --force $(basename "$dm"))"
   [ -f "$PRE/snapper-snapshot" ] && echo "root snapshot before the conversion: $(cat "$PRE/snapper-snapshot") (snapper -c root list)"
   echo "packages stay installed: remove them yourself if you want (list before: $PRE/explicit.txt)"
@@ -222,7 +222,9 @@ undo() {
 [ "$UNDO" = 1 ] && undo
 enable_unit() {   # enable a unit that exists and remember it for --undo; say so when the installed packages do not ship it
   local scope=$1 u=$2
-  if ! systemctl $scope cat "$u" >/dev/null 2>&1; then printf '  %s·%s %s is not shipped by the installed packages (this channel does not carry it yet)\n' "$D" "$N" "$u"; return 0; fi
+  local shipped=0
+  if [ -n "$scope" ]; then [ -e "/usr/lib/systemd/user/$u" ] && shipped=1; else systemctl cat "$u" >/dev/null 2>&1 && shipped=1; fi
+  if [ "$shipped" = 0 ]; then printf '  %s·%s %s is not shipped by the installed packages (this channel does not carry it yet)\n' "$D" "$N" "$u"; return 0; fi
   systemctl $scope is-enabled --quiet "$u" 2>/dev/null && { ok "$u enabled"; return 0; }
   act "enable $u" && { systemctl $scope enable "$u" >/dev/null 2>&1 && { did "$u enabled"; echo "$u" >> "$STATE/enabled-by-converge"; } || need "could not enable $u"; }
 }
