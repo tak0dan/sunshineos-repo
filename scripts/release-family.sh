@@ -8,7 +8,7 @@
 #     sangvine pacman [sunshine-sangvine]: the Blood tools of Sangvinius (<tool>-blood, sunshine-sangvine-*) -> OUT/repo-sangvine-<suffix>/
 #   <suffix> is the one of the pacman release in channels.conf (repo-2026d -> 2026d). Signed with the pinned key, like the pacman repository.
 #   --packages         testing, ferum, sangvine: built packages (none: an empty, valid repository). testing: each must be marked "[alpha]" in its
-#                      description; ferum: named <tool>-rust, sunshine-ferum-* or sunshine-rust-* (the switch); sangvine: named <tool>-blood or sunshine-sangvine-*
+#                      description; ferum: named <tool>-rust, sunshine-ferum-* or sunshine-rust-* (the switch); sangvine: named <tool>-blood, sunshine-sangvine-* or sunshine-blood-* (the compiler)
 #   --stable-packages  the stable packages of [sunshine]; a package of these repositories may not share a name or a file with them
 # scripts/release-channels.sh --repo X ... calls this script.
 set -euo pipefail
@@ -70,7 +70,7 @@ if [ $pacrepo = 1 ]; then
       testing) desc=$(bsdtar -xOf "$p" .PKGINFO | sed -n 's/^pkgdesc = //p')
                [[ $desc == "[alpha]"* ]] || die "$(basename "$p"): the description must start with [alpha] (it is how every UI shows the stability); got '$desc'";;
       ferum)    [[ $n == *-rust || $n == sunshine-ferum-* || $n == sunshine-rust-* ]] || die "$n: a package of sunshine-ferum is named <tool>-rust, sunshine-ferum-* or sunshine-rust-*";;
-      sangvine) [[ $n == *-blood || $n == sunshine-sangvine-* ]] || die "$n: a package of sunshine-sangvine is named <tool>-blood or sunshine-sangvine-*";;
+      sangvine) [[ $n == *-blood || $n == sunshine-sangvine-* || $n == sunshine-blood-* ]] || die "$n: a package of sunshine-sangvine is named <tool>-blood, sunshine-sangvine-* or sunshine-blood-*";;
     esac
   done
   if [ -n "$stable" ] && [ ${#pkgs[@]} -gt 0 ]; then
