@@ -84,7 +84,6 @@ sunshine-preflight
 sunshine-mirrors
 sunshine-handoff
 sunshine-boot-rebuild
-sunshine-modules-cleanup
 sunshine-care
 sunshine-toolbox
 sunshine-evolution
