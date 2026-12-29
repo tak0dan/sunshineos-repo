@@ -13,11 +13,17 @@ import re
 import subprocess
 import sys
 import time
+import tomllib
 
 WRAPPER = re.compile(r'^sunshine-app-[a-z0-9][a-z0-9._+-]*$')
+APP_ID = re.compile(r'^[a-z0-9][a-z0-9-]{0,63}$')
+PACKAGE = re.compile(r'^[a-z0-9@._+-]+$')
 DEPENDENCY = re.compile(r'^([^<>=]+)(>=|<=|=|>|<)?(.*)$')
 PENDING = pathlib.Path('/var/lib/sunshine/wrapper-migration-pending')
+QUEUE = pathlib.Path('/var/lib/sunshine/pending')
 APPS = pathlib.Path('/usr/share/sunshine/apps.d')
+APPS_JSON = pathlib.Path('/usr/share/sunshine/apps.json')
+CATALOGUE = pathlib.Path('/usr/share/sunshine/catalogue.toml')
 # the install script every wrapper is built with: it only queues the app for installation
 INSTALL = 'post_install() {{\n  mkdir -p /var/lib/sunshine/pending\n  : > /var/lib/sunshine/pending/{id}\n}}\n'
 
@@ -31,37 +37,97 @@ def offered_version(name):
     return None
 
 
-def upstream(name, data, packages, apps=APPS, offered=offered_version):
-    """(installed upstream packages, reason): a wrapper that only queues an app is obsolete once the real package is installed, and
-    at least as new as the one the repositories offer. Anything else leaves the wrapper alone."""
-    app = name.removeprefix('sunshine-app-')
-    try:
-        candidates = [c for key, v in json.loads((apps / f'{app}.json').read_text()).items() if key in ('aur', 'pacman', 'repo') and isinstance(v, list)
-                      for c in v if isinstance(c, str) and re.fullmatch(r'[a-z0-9@._+-]+', c)]
-    except (OSError, ValueError, AttributeError):
-        return [], 'its upstream package is not declared'
-    found = []
-    for provider, (_, info) in packages.items():
-        if provider != name and (provider in candidates or any(satisfies(c, x, '') for c in candidates for x in info.get('PROVIDES', []))):
-            found.append(provider)
-    if not found:
-        return [], 'its upstream package (' + ', '.join(candidates) + ') is not installed'
-    for provider in found:
-        newer = offered(provider)
-        if newer and int(subprocess.check_output(['vercmp', packages[provider][1]['VERSION'][0], newer], text=True)) < 0:
-            return [], f'{provider} is older than the {newer} on offer; the wrapper stays until it is updated'
-    return found, ''
-
-
-def fields(path):
-    result, key = {}, None
-    for line in path.read_text().splitlines():
-        if line.startswith('%') and line.endswith('%'):
-            key = line[1:-1]
-            result[key] = []
-        elif line and key:
-            result[key].append(line)
+def clean_packages(values):
+    """Validated package names from a list (or a single name), without duplicates."""
+    if isinstance(values, str):
+        values = [values]
+    if not isinstance(values, (list, tuple)):
+        return []
+    result = []
+    for value in values:
+        if isinstance(value, str) and PACKAGE.fullmatch(value) and value not in result:
+            result.append(value)
     return result
+
+
+def parse_app(app, fallback_id=None):
+    """The packages and setup of one app entry, in current (packages.arch) or legacy JSON shape."""
+    if not isinstance(app, dict):
+        return None
+    app_id = app.get('id', fallback_id)
+    if not isinstance(app_id, str) or not APP_ID.fullmatch(app_id):
+        return None
+    packages = []
+    platform = app.get('packages')
+    if isinstance(platform, dict):
+        for key in ('arch', 'sunshine'):
+            packages += clean_packages(platform.get(key))
+    if not packages:
+        for key in ('pacman', 'sunshine', 'aur', 'repo'):
+            packages += clean_packages(app.get(key))
+    # Remove duplicates while keeping the order.
+    packages = list(dict.fromkeys(packages))
+    if not packages:
+        # Legacy manifests described web apps and the BlackArch repository without naming a package.
+        if app.get('webapp'):
+            packages = [f'sunshine-webapp-{app_id}']
+        elif app.get('setup') == 'blackarch':
+            packages = ['sunshine-blackarch-repo']
+    return {'id': app_id, 'packages': packages, 'setup': app.get('setup'), 'webapp': app.get('webapp')}
+
+
+def load_metadata(apps=APPS, catalogue=CATALOGUE, apps_json=APPS_JSON):
+    """Map app id -> packages/setup from the installed catalogue (authoritative), apps.json and legacy apps.d files."""
+    meta = {}
+
+    def add(entry):
+        if not entry:
+            return
+        current = meta.setdefault(entry['id'], {'packages': [], 'setup': None, 'webapp': None})
+        if entry['packages']:
+            current['packages'] = entry['packages']
+        if entry['setup'] is not None:
+            current['setup'] = entry['setup']
+        if entry['webapp']:
+            current['webapp'] = entry['webapp']
+
+    if apps:
+        try:
+            paths = sorted(pathlib.Path(apps).glob('*.json'))
+        except OSError:
+            paths = []
+        for path in paths:
+            try:
+                raw = json.loads(path.read_text())
+            except (OSError, ValueError):
+                continue
+            if isinstance(raw, dict):
+                add(parse_app(raw, path.stem))
+    if apps_json:
+        try:
+            raw = json.loads(pathlib.Path(apps_json).read_text())
+        except (OSError, ValueError):
+            raw = None
+        entries = []
+        if isinstance(raw, dict) and isinstance(raw.get('apps'), list):
+            entries = raw['apps']
+        elif isinstance(raw, list):
+            entries = raw
+        elif isinstance(raw, dict):
+            entries = [dict(v, id=k) if isinstance(v, dict) and 'id' not in v else v for k, v in raw.items()]
+        for item in entries:
+            add(parse_app(item))
+    if catalogue:
+        try:
+            with open(catalogue, 'rb') as fh:
+                data = tomllib.load(fh)
+        except (OSError, tomllib.TOMLDecodeError):
+            data = {}
+        entries = data.get('app', []) if isinstance(data, dict) else []
+        if isinstance(entries, list):
+            for item in entries:
+                add(parse_app(item))
+    return meta
 
 
 def satisfies(request, offered, version):
@@ -79,7 +145,88 @@ def satisfies(request, offered, version):
             '>': difference > 0, '<': difference < 0}[op]
 
 
-def plan(local_db, apps=APPS, offered=offered_version):
+def installed_providers(request, packages):
+    """Installed packages satisfying a dependency or exact package name."""
+    match = DEPENDENCY.fullmatch(request)
+    if not match:
+        return []
+    name, op, wanted = match.groups()
+    found = []
+    for provider, (_, info) in packages.items():
+        version = info.get('VERSION', [''])[0]
+        if provider == name and (not op or satisfies(request, provider, version)):
+            found.append(provider)
+            continue
+        if any(satisfies(request, provided, '') or (version and satisfies(request, provided, version))
+               for provided in info.get('PROVIDES', [])):
+            found.append(provider)
+    return found
+
+
+def _upstream_info(name, data, packages, meta, offered=offered_version):
+    """Details for one wrapper: candidates, installed ones, missing ones, and a blocking reason if any."""
+    app = name.removeprefix('sunshine-app-')
+    candidates = list(meta.get(app, {}).get('packages', []))
+    if not candidates:
+        # Legacy manifests without packages: the wrapper's own dependencies name its upstream packages.
+        for dependency in data.get('DEPENDS', []):
+            match = DEPENDENCY.fullmatch(dependency)
+            if not match:
+                continue
+            package = match.group(1)
+            if package == 'sunshine-base' or package.startswith('sunshine-app-'):
+                continue
+            if package not in candidates:
+                candidates.append(package)
+    if not candidates:
+        return {'candidates': [], 'found': [], 'missing': [], 'reason': f'no upstream package is declared for app {app}'}
+    changed = []
+    found = []
+    missing = []
+    for candidate in candidates:
+        providers = installed_providers(candidate, packages)
+        if providers:
+            changed.append((candidate, providers))
+            for provider in providers:
+                if provider not in found:
+                    found.append(provider)
+        else:
+            missing.append(candidate)
+    if missing:
+        return {'candidates': candidates, 'found': found, 'missing': missing, 'reason': ''}
+    for candidate, providers in changed:
+        for provider in providers:
+            newer = offered(provider)
+            if newer and int(subprocess.check_output(['vercmp', packages[provider][1]['VERSION'][0], newer], text=True)) < 0:
+                return {'candidates': candidates, 'found': found, 'missing': [], 'reason':
+                        f'{provider} is older than the {newer} on offer; the wrapper stays until it is updated'}
+    return {'candidates': candidates, 'found': found, 'missing': [], 'reason': ''}
+
+
+def upstream(name, data, packages, apps=APPS, offered=offered_version, catalogue=CATALOGUE, apps_json=APPS_JSON, meta=None):
+    """(installed upstream packages, reason): a wrapper that only queues an app is obsolete once the real package is installed."""
+    if meta is None:
+        meta = load_metadata(apps, catalogue, apps_json)
+    info = _upstream_info(name, data, packages, meta, offered)
+    if info['reason']:
+        return [], info['reason']
+    if info['missing']:
+        return info['found'], 'upstream package not installed: ' + ', '.join(info['missing'])
+    return info['found'], ''
+
+
+def fields(path):
+    result, key = {}, None
+    for line in path.read_text().splitlines():
+        if line.startswith('%') and line.endswith('%'):
+            key = line[1:-1]
+            result[key] = []
+        elif line and key:
+            result[key].append(line)
+    return result
+
+
+def plan(local_db, apps=APPS, offered=offered_version, catalogue=CATALOGUE, apps_json=APPS_JSON, queue=None):
     packages = {}
     for path in sorted(local_db.iterdir()):
         if not path.is_dir():
@@ -89,7 +236,8 @@ def plan(local_db, apps=APPS, offered=offered_version):
         if name in packages:
             raise ValueError(f'duplicate local package {name}')
         packages[name] = (path, data)
-    wrappers, keep, blocked = [], set(), []
+    meta = load_metadata(apps, catalogue, apps_json)
+    wrappers, keep, blocked, queued = [], set(), [], set()
     for name, (path, data) in packages.items():
         if not WRAPPER.fullmatch(name):
             continue
@@ -100,14 +248,21 @@ def plan(local_db, apps=APPS, offered=offered_version):
             blocked.append(f'{name}: missing file manifest; left installed')
             continue
         kept_for = []
+        queue_app = None
         if (path / 'install').exists():
             if (path / 'install').read_text() != INSTALL.format(id=name.removeprefix('sunshine-app-')):
                 blocked.append(f'{name}: has an install script; left installed')
                 continue
-            kept_for, reason = upstream(name, data, packages, apps, offered)
-            if not kept_for:
-                blocked.append(f'{name}: {reason}; left installed')
+            info = _upstream_info(name, data, packages, meta, offered)
+            if info['reason']:
+                blocked.append(f'{name}: {info["reason"]}; left installed')
                 continue
+            kept_for = info['found']
+            if info['missing']:
+                queue_app = name.removeprefix('sunshine-app-')
+                if not APP_ID.fullmatch(queue_app):
+                    blocked.append(f'{name}: invalid app id; left installed')
+                    continue
         marker = f'usr/share/sunshine/apps.d/{name.removeprefix("sunshine-app-")}.json'
         if any(not entry.endswith('/') and entry != marker and not entry.startswith(
                 (f'usr/share/doc/{name}/', f'usr/share/licenses/{name}/')) for entry in owned):
@@ -115,12 +270,7 @@ def plan(local_db, apps=APPS, offered=offered_version):
             continue
         dependencies = set()
         for dependency in data.get('DEPENDS', []):
-            providers = []
-            for provider, (_, info) in packages.items():
-                version = info['VERSION'][0]
-                if satisfies(dependency, provider, version) or any(
-                        satisfies(dependency, provided, '') for provided in info.get('PROVIDES', [])):
-                    providers.append(provider)
+            providers = installed_providers(dependency, packages)
             if not providers:
                 blocked.append(f'{name}: no installed provider for {dependency}; left installed')
                 break
@@ -130,6 +280,10 @@ def plan(local_db, apps=APPS, offered=offered_version):
         else:
             wrappers.append(name)
             keep.update(dependencies, kept_for)
+            if queue_app:
+                queued.add(queue_app)
+    if queue is not None:
+        queue.extend(sorted(queued))
     return sorted(wrappers), sorted(keep.difference(wrappers)), blocked
 
 
@@ -157,15 +311,24 @@ def main(argv=None):
             print('Package manager is busy; wrapper migration deferred.', file=sys.stderr)
             return 1
         time.sleep(1)
-    wrappers, keep, blocked = plan(dbpath / 'local')
+    queued = []
+    wrappers, keep, blocked = plan(dbpath / 'local', queue=queued)
     for problem in blocked:
         print(problem, file=sys.stderr)
     if wrappers:
         print('Replace obsolete wrappers: ' + ' '.join(wrappers), flush=True)
         print('Retain installed packages: ' + ' '.join(keep), flush=True)
+        if queued:
+            print('Queue apps for their replacement packages: ' + ' '.join(queued), flush=True)
         if not args.dry_run:
             if os.geteuid() != 0:
                 raise PermissionError('run as root to migrate wrappers')
+            if queued:
+                QUEUE.mkdir(parents=True, exist_ok=True)
+                for app in queued:
+                    if not APP_ID.fullmatch(app):
+                        raise ValueError(f'invalid queued app id {app!r}')
+                    (QUEUE / app).touch()
             if keep:
                 subprocess.run(['pacman', '-D', '--asexplicit', *keep], check=True)
             # Normal dependency checks deliberately refuse external reverse

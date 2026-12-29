@@ -54,21 +54,81 @@ class Migration(unittest.TestCase):
         apps = self.wrapper_with_install(); self.pkg('zen-browser-bin', '1.26b-1')
         from unittest import mock
         with mock.patch.object(self.m.subprocess, 'check_output', return_value='0\n'):
-            w, keep, blocked = self.m.plan(self.db, apps, lambda n: '1.26b-1')
-            self.assertEqual((w, blocked), (['sunshine-app-zen'], [])); self.assertIn('zen-browser-bin', keep)
-            self.assertEqual(self.m.plan(self.db, apps, lambda n: None)[0], ['sunshine-app-zen'])          # not in a repository: AUR
+            queued = []
+            w, keep, blocked = self.m.plan(self.db, apps, lambda n: '1.26b-1', catalogue=None, apps_json=None, queue=queued)
+            self.assertEqual((w, blocked, queued), (['sunshine-app-zen'], [], [])); self.assertIn('zen-browser-bin', keep)
+            self.assertEqual(self.m.plan(self.db, apps, lambda n: None, catalogue=None, apps_json=None)[0], ['sunshine-app-zen'])   # AUR
         with mock.patch.object(self.m.subprocess, 'check_output', return_value='-1\n'):
-            w, keep, blocked = self.m.plan(self.db, apps, lambda n: '2.0-1')
+            w, keep, blocked = self.m.plan(self.db, apps, lambda n: '2.0-1', catalogue=None, apps_json=None)
             self.assertEqual(w, []); self.assertIn('older than the 2.0-1', blocked[0])
 
-    def test_wrapper_stays_without_its_upstream_or_with_another_install_script(self):
+    def test_wrapper_is_retired_and_queued_when_its_upstream_is_missing(self):
         apps = self.wrapper_with_install()
-        w, _, blocked = self.m.plan(self.db, apps, lambda n: None)
-        self.assertEqual(w, []); self.assertIn('is not installed', blocked[0])
+        queued = []
+        w, keep, blocked = self.m.plan(self.db, apps, lambda n: None, catalogue=None, apps_json=None, queue=queued)
+        self.assertEqual((w, blocked, queued), (['sunshine-app-zen'], [], ['zen']))
         self.pkg('zen-browser-bin', '1-1')
         (self.db / 'sunshine-app-zen-1-1' / 'install').write_text('post_install() { rm -rf /home; }\n')
-        w, _, blocked = self.m.plan(self.db, apps, lambda n: None)
+        w, _, blocked = self.m.plan(self.db, apps, lambda n: None, catalogue=None, apps_json=None)
         self.assertEqual(w, []); self.assertIn('has an install script', blocked[0])
+
+    def test_legacy_wrapper_manifests_map_webapps_blackarch_and_dependencies(self):
+        self.pkg('sunshine-base')
+        for package_name, manifest, depends in (
+            ('netflix', {'id': 'netflix', 'webapp': {'url': 'https://www.netflix.com/', 'name': 'Netflix'}}, []),
+            ('blackarch', {'id': 'blackarch', 'setup': 'blackarch'}, []),
+            ('heroic', {'id': 'heroic', 'aur': ['heroic-games-launcher-bin']}, []),
+            ('gwenview', {'id': 'gwenview', 'setup': 'default-viewer'}, ['gwenview']),
+        ):
+            wrapper = 'sunshine-app-' + package_name
+            self.pkg(wrapper, depends=('sunshine-base', *depends),
+                     files=('usr/', f'usr/share/sunshine/apps.d/{package_name}.json'))
+            (self.db / f'{wrapper}-1-1' / 'install').write_text(
+                'post_install() {\n  mkdir -p /var/lib/sunshine/pending\n  : > /var/lib/sunshine/pending/%s\n}\n' % package_name)
+        self.pkg('gwenview', '26.12.0-1')
+        apps_dir = tempfile.TemporaryDirectory(); self.addCleanup(apps_dir.cleanup); apps = pathlib.Path(apps_dir.name)
+        for package_name, data in (
+            ('netflix', {'id': 'netflix', 'name': 'Netflix', 'webapp': {'url': 'https://www.netflix.com/', 'name': 'Netflix'}}),
+            ('blackarch', {'id': 'blackarch', 'name': 'BlackArch', 'setup': 'blackarch'}),
+            ('heroic', {'id': 'heroic', 'name': 'Heroic', 'aur': ['heroic-games-launcher-bin']}),
+            ('gwenview', {'id': 'gwenview', 'name': 'Gwenview', 'setup': 'default-viewer'}),
+        ):
+            (apps / f'{package_name}.json').write_text(__import__('json').dumps(data))
+        queued = []
+        w, keep, blocked = self.m.plan(self.db, apps, lambda n: None, catalogue=None, apps_json=None, queue=queued)
+        self.assertEqual(w, ['sunshine-app-blackarch', 'sunshine-app-gwenview', 'sunshine-app-heroic', 'sunshine-app-netflix'])
+        self.assertEqual(queued, ['blackarch', 'heroic', 'netflix'])
+        self.assertIn('gwenview', keep)
+        self.assertEqual(blocked, [])
+
+    def test_current_catalogue_and_apps_json_supply_replacement_packages(self):
+        self.pkg('sunshine-base'); self.pkg('sunshine-webapp-netflix', '1-1')
+        for app, dep, manifest in (
+            ('netflix', 'sunshine-webapp-netflix', {'id': 'netflix', 'webapp': {'url': 'https://www.netflix.com/'}}),
+            ('notion', None, {'id': 'notion', 'webapp': {'url': 'https://www.notion.so/'}}),
+        ):
+            self.pkg('sunshine-app-' + app, depends=('sunshine-base',),
+                     files=(f'usr/share/sunshine/apps.d/{app}.json',))
+            (self.db / f'sunshine-app-{app}-1-1' / 'install').write_text(
+                'post_install() {\n  mkdir -p /var/lib/sunshine/pending\n  : > /var/lib/sunshine/pending/%s\n}\n' % app)
+        apps_dir = tempfile.TemporaryDirectory(); self.addCleanup(apps_dir.cleanup); apps = pathlib.Path(apps_dir.name)
+        (apps / 'netflix.json').write_text('{"id":"netflix"}')
+        cat_dir = tempfile.TemporaryDirectory(); self.addCleanup(cat_dir.cleanup)
+        catalogue = pathlib.Path(cat_dir.name) / 'catalogue.toml'
+        catalogue.write_text('[[app]]\nid = "netflix"\nsunshine = ["sunshine-webapp-netflix"]\n[[app]]\nid = "notion"\nsunshine = ["sunshine-webapp-notion"]\n')
+        apps_json = pathlib.Path(cat_dir.name) / 'apps.json'
+        apps_json.write_text('{"apps":[{"id":"netflix","packages":{"arch":["sunshine-webapp-netflix"]}},'
+                             '{"id":"notion","packages":{"arch":["sunshine-webapp-notion"]}}]}')
+        queued = []
+        w, keep, blocked = self.m.plan(self.db, apps, lambda n: None, catalogue=catalogue, apps_json=apps_json, queue=queued)
+        self.assertEqual(w, ['sunshine-app-netflix', 'sunshine-app-notion'])
+        self.assertEqual(queued, ['notion'])
+        self.assertIn('sunshine-webapp-netflix', keep)
+        self.assertEqual(blocked, [])
+        # apps.json alone (no catalogue) is enough to map packages.arch
+        queued = []
+        w, keep, blocked = self.m.plan(self.db, apps, lambda n: None, catalogue=None, apps_json=apps_json, queue=queued)
+        self.assertEqual((w, queued, blocked), (['sunshine-app-netflix', 'sunshine-app-notion'], ['notion'], []))
 
     def test_selects_all_seven_legacy_desktop_markers_and_keeps_dependencies(self):
         self.pkg('sunshine-base')
