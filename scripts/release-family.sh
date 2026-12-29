@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # Builds and signs a release of one member of the Sunshine repository family. Publishes nothing.
-#   scripts/release-family.sh --repo gentoo|nix|testing --key-dir DIR --out DIR [--packages DIR] [--stable-packages DIR]
+#   scripts/release-family.sh --repo gentoo|nix|testing|ferum|sangvine --key-dir DIR --out DIR [--packages DIR] [--stable-packages DIR]
 #     gentoo   portage overlay "sunshine-gentoo" (repos/gentoo)          -> OUT/repo-gentoo-<suffix>/
 #     nix      nix overlay and flake "sunshine-nix" (repos/nix)          -> OUT/repo-nix-<suffix>/
 #     testing  the ALPHA channel: pacman [sunshine-testing] (+ overlay and flake in one tree, repos/testing) -> OUT/repo-testing-<suffix>/
+#     ferum    pacman [sunshine-ferum]: the Rust tools of Ferruginea (<tool>-rust, sunshine-ferum-*)       -> OUT/repo-ferum-<suffix>/
+#     sangvine pacman [sunshine-sangvine]: the Blood tools of Sangvinius (<tool>-blood, sunshine-sangvine-*) -> OUT/repo-sangvine-<suffix>/
 #   <suffix> is the one of the pacman release in channels.conf (repo-2026d -> 2026d). Signed with the pinned key, like the pacman repository.
-#   --packages         testing only: built packages; each must be marked "[alpha]" in its description (none: an empty, valid repository)
-#   --stable-packages  testing only: the stable packages; a testing package may not share a name or a file with them
+#   --packages         testing, ferum, sangvine: built packages (none: an empty, valid repository). testing: each must be marked "[alpha]" in its
+#                      description; ferum: named <tool>-rust or sunshine-ferum-*; sangvine: named <tool>-blood or sunshine-sangvine-*
+#   --stable-packages  the stable packages of [sunshine]; a package of these repositories may not share a name or a file with them
 # scripts/release-channels.sh --repo X ... calls this script.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -15,18 +18,19 @@ repo=; keydir=; out=; packages=; stable=
 while [ $# -gt 0 ]; do case $1 in
   --repo) repo=${2:?}; shift;; --key-dir) keydir=${2:?}; shift;; --out) out=${2:?}; shift;;
   --packages) packages=${2:?}; shift;; --stable-packages) stable=${2:?}; shift;;
-  -h|--help) sed -n 2,11p "$0"; exit 0;;
+  -h|--help) sed -n 2,15p "$0"; exit 0;;
   *) die "unknown option $1";; esac; shift; done
-case $repo in gentoo|nix|testing) ;; *) die "--repo gentoo|nix|testing is required";; esac
+case $repo in gentoo|nix|testing|ferum|sangvine) ;; *) die "--repo gentoo|nix|testing|ferum|sangvine is required";; esac
+pacrepo=0; case $repo in testing|ferum|sangvine) pacrepo=1;; esac
 [ -n "$keydir" ] && [ -n "$out" ] || die "--key-dir and --out are required (see --help)"
-[ -z "$packages$stable" ] || [ "$repo" = testing ] || die "--packages and --stable-packages are for --repo testing"
+[ -z "$packages$stable" ] || [ $pacrepo = 1 ] || die "--packages and --stable-packages are for --repo testing, ferum and sangvine"
 use_key "$keydir"
 require_pinned
 ring=$(public_keyring)
 release_of "$(channel SUNSHINE_REPO_URL)"
 [[ $REL_TAG =~ ^repo-[0-9A-Za-z.]+$ ]] || die "cannot derive a family tag from $REL_TAG"
 tag=repo-$repo-${REL_TAG#repo-}
-case $repo in gentoo) tmpl=gentoo; name=sunshine-gentoo;; nix) tmpl=nix; name=sunshine-nix;; testing) tmpl=testing; name=sunshine-testing;; esac
+case $repo in gentoo) tmpl=gentoo; name=sunshine-gentoo;; nix) tmpl=nix; name=sunshine-nix;; testing) tmpl=testing; name=sunshine-testing;; ferum) tmpl=ferum; name=sunshine-ferum;; sangvine) tmpl=sangvine; name=sunshine-sangvine;; esac
 mkdir -p "$out"; out=$(cd "$out" && pwd)
 [ -z "$(ls -A "$out")" ] || die "$out is not empty"
 assets=$out/$tag; tree=$assets/$name
@@ -53,7 +57,7 @@ tarball=$name-${REL_TAG#repo-}.tar.xz
 tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$assets" -cJf "$assets/$tarball" "$name"
 sign_file "$assets/$tarball"
 
-if [ "$repo" = testing ]; then
+if [ $pacrepo = 1 ]; then
   work=$out/.work; mkdir -p "$work"
   shopt -s nullglob
   if [ -n "$packages" ]; then
@@ -61,30 +65,35 @@ if [ "$repo" = testing ]; then
   fi
   pkgs=("$work"/*.pkg.tar.zst)
   for p in "${pkgs[@]}"; do
-    desc=$(bsdtar -xOf "$p" .PKGINFO | sed -n 's/^pkgdesc = //p')
-    [[ $desc == "[alpha]"* ]] || die "$(basename "$p"): the description must start with [alpha] (it is how every UI shows the stability); got '$desc'"
+    n=$(bsdtar -xOf "$p" .PKGINFO | sed -n 's/^pkgname = //p')
+    case $repo in
+      testing) desc=$(bsdtar -xOf "$p" .PKGINFO | sed -n 's/^pkgdesc = //p')
+               [[ $desc == "[alpha]"* ]] || die "$(basename "$p"): the description must start with [alpha] (it is how every UI shows the stability); got '$desc'";;
+      ferum)    [[ $n == *-rust || $n == sunshine-ferum-* ]] || die "$n: a package of sunshine-ferum is named <tool>-rust or sunshine-ferum-*";;
+      sangvine) [[ $n == *-blood || $n == sunshine-sangvine-* ]] || die "$n: a package of sunshine-sangvine is named <tool>-blood or sunshine-sangvine-*";;
+    esac
   done
   if [ -n "$stable" ] && [ ${#pkgs[@]} -gt 0 ]; then
     for p in "${pkgs[@]}"; do
       n=$(bsdtar -xOf "$p" .PKGINFO | sed -n 's/^pkgname = //p')
       for s in "$stable"/*.pkg.tar.zst; do
-        [ "$(bsdtar -xOf "$s" .PKGINFO | sed -n 's/^pkgname = //p')" = "$n" ] && die "$n is also in the stable repository: a testing package needs its own name (<tool>-blood, <tool>-cursedc)"
+        [ "$(bsdtar -xOf "$s" .PKGINFO | sed -n 's/^pkgname = //p')" = "$n" ] && die "$n is also in the stable repository: a package of $name needs its own name (<tool>-rust, <tool>-blood, <tool>-cursedc)"
       done
     done
-    "$here/check-overlap.py" "$stable"/*.pkg.tar.zst "${pkgs[@]}" || die "a testing package owns files of a stable package"
+    "$here/check-overlap.py" "$stable"/*.pkg.tar.zst "${pkgs[@]}" || die "a package of $name owns files of a stable package"
   fi
-  db=$work/sunshine-testing.db.tar.gz; files=$work/sunshine-testing.files.tar.gz
+  db=$work/$name.db.tar.gz; files=$work/$name.files.tar.gz
   if [ ${#pkgs[@]} -gt 0 ]; then
     for p in "${pkgs[@]}"; do sign_file "$p"; done
-    (cd "$work" && repo-add -q sunshine-testing.db.tar.gz ./*.pkg.tar.zst)
+    (cd "$work" && repo-add -q $name.db.tar.gz ./*.pkg.tar.zst)
     cp "$work"/*.pkg.tar.zst "$work"/*.pkg.tar.zst.sig "$assets/"
   else
     tar -czf "$db" --files-from /dev/null; tar -czf "$files" --files-from /dev/null   # a valid, empty database: pacman -Sy works before the first alpha package exists
   fi
   sign_file "$db"; sign_file "$files"
   for kind in db files; do   # pacman asks for NAME.db / NAME.files; release assets cannot be links
-    cp "$work/sunshine-testing.$kind.tar.gz" "$assets/sunshine-testing.$kind.tar.gz"; cp "$work/sunshine-testing.$kind.tar.gz.sig" "$assets/sunshine-testing.$kind.tar.gz.sig"
-    cp "$work/sunshine-testing.$kind.tar.gz" "$assets/sunshine-testing.$kind"; cp "$work/sunshine-testing.$kind.tar.gz.sig" "$assets/sunshine-testing.$kind.sig"
+    cp "$work/$name.$kind.tar.gz" "$assets/$name.$kind.tar.gz"; cp "$work/$name.$kind.tar.gz.sig" "$assets/$name.$kind.tar.gz.sig"
+    cp "$work/$name.$kind.tar.gz" "$assets/$name.$kind"; cp "$work/$name.$kind.tar.gz.sig" "$assets/$name.$kind.sig"
   done
   rm -rf "$work"
 fi
@@ -99,4 +108,4 @@ $tag ready in $assets, $n signatures verified with $KEY. Nothing was published.
   tree      $tree   (commit it with a signed commit, tag $tag, push: portage and nix read the git repository)
   tarball   $assets/$tarball (+ .sig)
 DONE
-[ "$repo" != testing ] || echo "  pacman    release $tag: upload every file of $assets except the tree directory"
+[ $pacrepo = 0 ] || echo "  pacman    release $tag: upload every file of $assets except the tree directory"

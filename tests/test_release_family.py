@@ -114,6 +114,35 @@ class Family(unittest.TestCase):
         r = self.run_("--repo", "testing", "--packages", str(t), "--stable-packages", str(s))
         self.assertNotEqual(r.returncode, 0); self.assertIn("also in the stable repository", r.stderr)
 
+    def test_ferum_and_sangvine_are_signed_pacman_repositories_with_their_own_names(self):
+        for repo, ok_name, bad_name in (("ferum", "clock-rust", "clock-blood"), ("sangvine", "clock-blood", "clock-rust")):
+            with self.subTest(repo):
+                self.out = pathlib.Path(tempfile.mkdtemp(dir=self.dir)) / "out"
+                r = self.run_("--repo", repo); self.assertEqual(r.returncode, 0, r.stderr)         # no packages: a valid empty signed database
+                a = self.out / f"repo-{repo}-2026d"
+                for n in (f"sunshine-{repo}.db", f"sunshine-{repo}.db.tar.gz", f"sunshine-{repo}.files"):
+                    self.assertTrue((a / n).is_file() and self.verify(a / n), n)
+                self.assertEqual(tarfile.open(a / f"sunshine-{repo}.db").getnames(), [])
+                self.assertIn("GNU GENERAL PUBLIC LICENSE", (a / f"sunshine-{repo}/LICENSE").read_text())
+                self.assertTrue(self.verify(a / f"sunshine-{repo}-2026d.tar.xz"))
+                self.out = self.out.parent / "o2"
+                bad = self.run_("--repo", repo, "--packages", str(self.package(bad_name, "A tool")))
+                self.assertNotEqual(bad.returncode, 0); self.assertIn("is named", bad.stderr)
+                self.out = self.out.parent / "o3"
+                good = self.run_("--repo", repo, "--packages", str(self.package(ok_name, "A tool")))     # no [alpha] marker is demanded here
+                self.assertEqual(good.returncode, 0, good.stderr)
+                a = self.out / f"repo-{repo}-2026d"
+                self.assertTrue(any(n.startswith(ok_name + "-1-1") for n in tarfile.open(a / f"sunshine-{repo}.db").getnames()))
+                self.assertTrue(self.verify(a / f"{ok_name}-1-1-any.pkg.tar.zst"))
+                self.out = self.out.parent / "o4"
+                t = self.package("sunshine-tool-" + ok_name.split("-")[-1], "x"); s = self.package("sunshine-tool-" + ok_name.split("-")[-1], "stable")
+                self.assertNotEqual(self.run_("--repo", repo, "--packages", str(t), "--stable-packages", str(s)).returncode, 0)   # wrong name first: refused either way
+
+    def test_a_family_package_may_not_shadow_a_stable_one(self):
+        t = self.package("sunshine-ferum-tools", "x", files=("usr/bin/shared",)); s = self.package("other", "stable", files=("usr/bin/shared",))
+        r = self.run_("--repo", "ferum", "--packages", str(t), "--stable-packages", str(s))
+        self.assertNotEqual(r.returncode, 0); self.assertIn("owns files of a stable package", r.stderr)
+
     def test_release_channels_hands_the_other_repos_over_and_guards_the_rest(self):
         r = self.run_("--repo", "gentoo", script="release-channels.sh"); self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue((self.out / "repo-gentoo-2026d").is_dir())
