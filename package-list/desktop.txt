@@ -93,7 +93,6 @@ sunshine-hwdetect
 sunshine-upgrade
 sunshine-unison
 sunshine-health
-sunshine-migration
 sunshine-starmap
 sunshine-art-betelgeuse
 sunshine-art-capella
