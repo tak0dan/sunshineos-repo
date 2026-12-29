@@ -79,6 +79,7 @@ class Family(unittest.TestCase):
         with tarfile.open(a / "sunshine-gentoo-2026d.tar.xz") as t:
             names = t.getnames()
         self.assertIn("sunshine-gentoo/app-admin/sunshine-tools-gentoo/sunshine-tools-gentoo-0.1.1.ebuild", names)
+        self.assertEqual(oct((a / "sunshine-gentoo/profiles/repo_name").stat().st_mode & 0o044), "0o44")      # world-readable whatever the umask
         self.assertIn("Nothing was published", r.stdout)
 
     def test_nix_flake_tree_and_signature(self):

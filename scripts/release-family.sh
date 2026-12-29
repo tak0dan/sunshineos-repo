@@ -32,6 +32,7 @@ mkdir -p "$out"; out=$(cd "$out" && pwd)
 assets=$out/$tag; tree=$assets/$name
 mkdir -p "$tree"
 cp -r "$here/../repos/$tmpl/." "$tree/"
+chmod -R u=rwX,go=rX "$tree"   # a checkout with a restrictive umask must not make an unreadable overlay (portage runs ebuilds as an unprivileged user)
 
 # the public key as portage's sync-openpgp-key-path wants it: armored, the signing key only
 armored() {
