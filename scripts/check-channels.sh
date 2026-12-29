@@ -40,6 +40,14 @@ $hits"
       [[ $repo_url =~ /repo-[0-9A-Za-z.]+$ ]] || bad "channels.conf: SUNSHINE_REPO_URL does not end in repo-<suffix>: no $rid address can be derived"
     fi
   done
+  : "${SUNSHINE_REPO_KEYS_SRC:=$repo/../repo-keys}"
+  same() { cmp -s "$src/pkgs/$1" "$2" || bad "SunshineOS pkgs/$1 differs from $2 (or one of them is missing)"; }
+  same sunshine-keyring/PKGBUILD "$SUNSHINE_KEYRING_SRC/PKGBUILD"
+  same sunshine-keyring/sunshine-keyring.install "$SUNSHINE_KEYRING_SRC/sunshine-keyring.install"
+  same repo-keys/PKGBUILD "$SUNSHINE_REPO_KEYS_SRC/PKGBUILD"
+  for p in repo-keys sunshine-keyring; do
+    grep -qx "$p" "$src/profile/packages.x86_64" || bad "profile/packages.x86_64 lacks $p"
+  done
 fi
 [ $fail = 0 ] && echo "channels, keys and package recipes agree"
 exit $fail
