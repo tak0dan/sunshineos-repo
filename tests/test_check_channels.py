@@ -70,6 +70,18 @@ class CheckChannels(unittest.TestCase):
         r = self.check()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    def test_the_testing_repository_must_name_a_pinned_key(self):
+        toml = 'always_on = []\n[[repo]]\nid = "testing"\nneeds_key_fingerprint = "%s"\n'
+        self.write("os/overlay/system/usr/share/sunshine/repos.toml", toml % KEY)
+        self.write("keyring/release/lib.sh", f"channel() {{ echo {URL}/repo-2026d; }}\npinned_keys() {{ echo {KEY}; }}\n")
+        self.write("repo/README.md", f"Server = {URL}/repo-2026d\n")
+        self.write("repo/overlay/usr/bin/sunshine-converge", f"REPO_URL=${{SUNSHINE_REPO_URL:-{URL}/repo-2026d}}\nREPO_KEY={KEY}\n")
+        self.write("os/profile/airootfs/etc/pacman.conf", f"[sunshine]\nServer = {URL}/repo-2026d\n")
+        r = self.check()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.write("os/overlay/system/usr/share/sunshine/repos.toml", toml % ("B" * 40))
+        self.assert_fails("which is not pinned")
+
 
 if __name__ == "__main__":
     unittest.main()

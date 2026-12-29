@@ -31,6 +31,13 @@ $hits"
   [ ! -f "$src/overlay/system/usr/local/bin/sunshine-sddm-theme" ] || cmp -s "$repo/overlay/usr/bin/sunshine-sddm-theme" "$src/overlay/system/usr/local/bin/sunshine-sddm-theme" || bad "sunshine-sddm-theme differs from SunshineOS overlay/system/usr/local/bin/sunshine-sddm-theme"
   if [ -f "$src/profile/packages.x86_64" ] && [ -f "$src/hyprland/packages.txt" ]; then tmp=$(mktemp -d); cp -r "$repo/scripts" "$repo/package-list" "$tmp/" 2>/dev/null; mkdir -p "$tmp/package-list"
   "$tmp/scripts/gen-lists.sh" "$src" >/dev/null 2>&1; for l in desktop hyprland; do cmp -s "$tmp/package-list/$l.txt" "$repo/package-list/$l.txt" || bad "package-list/$l.txt is stale: run scripts/gen-lists.sh $src"; done; rm -rf "$tmp"; fi
+  # the opt-in testing repository ([sunshine-testing], family docs/REPOSITORIES.md) is signed by a key that installed systems pin, and its address is derivable (repo-2026d -> repo-testing-2026d)
+  toml=$src/overlay/system/usr/share/sunshine/repos.toml
+  if [ -f "$toml" ] && grep -q '^id = "testing"' "$toml"; then
+    tkey=$(sed -n '/^id = "testing"/,/^\[\[/s/^needs_key_fingerprint = "\(.*\)"/\1/p' "$toml")
+    pinned_keys | grep -qx "$tkey" || bad "repos.toml: the testing repository names key '${tkey:-none}', which is not pinned"
+    [[ $repo_url =~ /repo-[0-9A-Za-z.]+$ ]] || bad "channels.conf: SUNSHINE_REPO_URL does not end in repo-<suffix>: no testing address can be derived"
+  fi
   : "${SUNSHINE_REPO_KEYS_SRC:=$repo/../repo-keys}"
   same() { cmp -s "$src/pkgs/$1" "$2" || bad "SunshineOS pkgs/$1 differs from $2 (or one of them is missing)"; }
   same sunshine-keyring/PKGBUILD "$SUNSHINE_KEYRING_SRC/PKGBUILD"

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>200241398+tak0dan@users.noreply.github.com</email>
+		<name>tak0dan</name>
+	</maintainer>
+	<upstream>
+		<remote-id type="github">tak0dan/sunshine-tools-gentoo</remote-id>
+	</upstream>
+</pkgmetadata>

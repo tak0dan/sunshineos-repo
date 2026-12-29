@@ -53,6 +53,16 @@ few files that must repeat those values still agree.
 
 pacman follows the release redirects, so `pacman -Sy sunshine-base` works like with any other repository.
 
+## The other members of the repository family
+
+`[sunshine]` (release `repo-2026d`) is the Arch member, `sunshine-repo`. The family also has `sunshine-repo-gentoo` (portage overlay), `sunshine-repo-nix` (nix overlay and flake) and the opt-in alpha channel `sunshine-repo-testing` (pacman `[sunshine-testing]`, overlay and flake, all bases). Design and trust model: `docs/REPOSITORIES.md` in the SunshineOS repository.
+
+```
+scripts/release-channels.sh --repo gentoo|nix|testing --key-dir KEYS --out OUT [--packages ALPHA_PKGS --stable-packages STABLE_PKGS]
+```
+
+It calls `scripts/release-family.sh`, which copies the template of `repos/<gentoo|nix|testing>`, exports the public key for portage, signs a tarball (and, for testing, the pacman packages and database) with the pinned key, and verifies every signature. It publishes nothing. Testing packages must start their description with `[alpha]` and may not reuse a stable package's name or files. Tests: `tests/test_release_family.py` (needs the sunshine-keyring checkout, gpg, bsdtar, repo-add). Status: skeleton; the ebuild and nix files were checked only as described in `docs/RELEASING.md` of SunshineOS.
+
 ## How an Arch system becomes Sunshine OS
 
 ```sh
