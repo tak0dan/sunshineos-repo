@@ -4,11 +4,11 @@
 #     gentoo   portage overlay "sunshine-gentoo" (repos/gentoo)          -> OUT/repo-gentoo-<suffix>/
 #     nix      nix overlay and flake "sunshine-nix" (repos/nix)          -> OUT/repo-nix-<suffix>/
 #     testing  the ALPHA channel: pacman [sunshine-testing] (+ overlay and flake in one tree, repos/testing) -> OUT/repo-testing-<suffix>/
-#     ferum    pacman [sunshine-ferum]: the Rust tools of Ferruginea (<tool>-rust, sunshine-ferum-*)       -> OUT/repo-ferum-<suffix>/
+#     ferum    pacman [sunshine-ferum]: the Rust tools of Ferruginea (<tool>-rust, sunshine-ferum-*, sunshine-rust-switch)       -> OUT/repo-ferum-<suffix>/
 #     sangvine pacman [sunshine-sangvine]: the Blood tools of Sangvinius (<tool>-blood, sunshine-sangvine-*) -> OUT/repo-sangvine-<suffix>/
 #   <suffix> is the one of the pacman release in channels.conf (repo-2026d -> 2026d). Signed with the pinned key, like the pacman repository.
 #   --packages         testing, ferum, sangvine: built packages (none: an empty, valid repository). testing: each must be marked "[alpha]" in its
-#                      description; ferum: named <tool>-rust or sunshine-ferum-*; sangvine: named <tool>-blood or sunshine-sangvine-*
+#                      description; ferum: named <tool>-rust, sunshine-ferum-* or sunshine-rust-* (the switch); sangvine: named <tool>-blood or sunshine-sangvine-*
 #   --stable-packages  the stable packages of [sunshine]; a package of these repositories may not share a name or a file with them
 # scripts/release-channels.sh --repo X ... calls this script.
 set -euo pipefail
@@ -69,7 +69,7 @@ if [ $pacrepo = 1 ]; then
     case $repo in
       testing) desc=$(bsdtar -xOf "$p" .PKGINFO | sed -n 's/^pkgdesc = //p')
                [[ $desc == "[alpha]"* ]] || die "$(basename "$p"): the description must start with [alpha] (it is how every UI shows the stability); got '$desc'";;
-      ferum)    [[ $n == *-rust || $n == sunshine-ferum-* ]] || die "$n: a package of sunshine-ferum is named <tool>-rust or sunshine-ferum-*";;
+      ferum)    [[ $n == *-rust || $n == sunshine-ferum-* || $n == sunshine-rust-* ]] || die "$n: a package of sunshine-ferum is named <tool>-rust, sunshine-ferum-* or sunshine-rust-*";;
       sangvine) [[ $n == *-blood || $n == sunshine-sangvine-* ]] || die "$n: a package of sunshine-sangvine is named <tool>-blood or sunshine-sangvine-*";;
     esac
   done
