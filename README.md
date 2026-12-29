@@ -55,13 +55,13 @@ pacman follows the release redirects, so `pacman -Sy sunshine-base` works like w
 
 ## The other members of the repository family
 
-`[sunshine]` (release `repo-2026d`) is the Arch member, `sunshine-repo`. The family also has `sunshine-repo-gentoo` (portage overlay), `sunshine-repo-nix` (nix overlay and flake) and the opt-in alpha channel `sunshine-repo-testing` (pacman `[sunshine-testing]`, overlay and flake, all bases). Design and trust model: `docs/REPOSITORIES.md` in the SunshineOS repository.
+`[sunshine]` (release `repo-2026d`) is the Arch member, `sunshine-repo`. The family also has `sunshine-repo-gentoo` (portage overlay), `sunshine-repo-nix` (nix overlay and flake) the opt-in pacman repositories `sunshine-ferum` (Rust tools, section `[sunshine-ferum]`, tag `repo-ferum-<suffix>`) and `sunshine-sangvine` (Blood tools, `[sunshine-sangvine]`, tag `repo-sangvine-<suffix>`), and the opt-in alpha channel `sunshine-repo-testing` (pacman `[sunshine-testing]`, overlay and flake, all bases). Design and trust model: `docs/REPOSITORIES.md` in the SunshineOS repository.
 
 ```
-scripts/release-channels.sh --repo gentoo|nix|testing --key-dir KEYS --out OUT [--packages ALPHA_PKGS --stable-packages STABLE_PKGS]
+scripts/release-channels.sh --repo gentoo|nix|testing|ferum|sangvine --key-dir KEYS --out OUT [--packages ALPHA_PKGS --stable-packages STABLE_PKGS]
 ```
 
-It calls `scripts/release-family.sh`, which copies the template of `repos/<gentoo|nix|testing>`, exports the public key for portage, signs a tarball (and, for testing, the pacman packages and database) with the pinned key, and verifies every signature. It publishes nothing. Testing packages must start their description with `[alpha]` and may not reuse a stable package's name or files. Tests: `tests/test_release_family.py` (needs the sunshine-keyring checkout, gpg, bsdtar, repo-add). Status: skeleton; the ebuild and nix files were checked only as described in `docs/RELEASING.md` of SunshineOS.
+It calls `scripts/release-family.sh`, which copies the template of `repos/<gentoo|nix|testing|ferum|sangvine>`, exports the public key for portage, signs a tarball (and, for testing, the pacman packages and database) with the pinned key, and verifies every signature. It publishes nothing. Testing packages must start their description with `[alpha]`; ferum packages are named `<tool>-rust` or `sunshine-ferum-*`, sangvine packages `<tool>-blood` or `sunshine-sangvine-*`; all of them and may not reuse a stable package's name or files. Tests: `tests/test_release_family.py` (needs the sunshine-keyring checkout, gpg, bsdtar, repo-add). Status: skeleton; the ebuild and nix files were checked only as described in `docs/RELEASING.md` of SunshineOS.
 
 ## How an Arch system becomes Sunshine OS
 

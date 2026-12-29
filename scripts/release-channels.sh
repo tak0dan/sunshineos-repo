@@ -6,7 +6,7 @@
 #     --out            new or empty directory; gets one subdirectory per release, named like its tag
 #     --packages       built packages (default out/repo of this repository, from scripts/build-repo.sh)
 #     --statement-dir  publish directory of "repo-keys statement": its statement, history and keyring are included
-#     --repo           arch (default: everything above), or gentoo | nix | testing: the other members of the repository family,
+#     --repo           arch (default: everything above), or gentoo | nix | testing | ferum | sangvine: the other members of the repository family,
 #                      built by scripts/release-family.sh (only --key-dir, --out, --packages and --stable-packages apply; see docs/REPOSITORIES.md)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -17,7 +17,7 @@ while [ $# -gt 0 ]; do case $1 in
   --packages) packages=${2:?}; given=$2; shift;; --repo) repo=${2:?}; shift;; --stable-packages) stable=${2:?}; shift;; --statement-dir) statements=${2:?}; shift;;
   -h|--help) sed -n 2,11p "$0"; exit 0;;
   *) die "unknown option $1";; esac; shift; done
-case $repo in arch) ;; gentoo|nix|testing) exec "$here/release-family.sh" --repo "$repo" --key-dir "${keydir:?--key-dir is required}" --out "${out:?--out is required}" ${given:+--packages "$given"} ${stable:+--stable-packages "$stable"};; *) die "--repo arch|gentoo|nix|testing";; esac
+case $repo in arch) ;; gentoo|nix|testing|ferum|sangvine) exec "$here/release-family.sh" --repo "$repo" --key-dir "${keydir:?--key-dir is required}" --out "${out:?--out is required}" ${given:+--packages "$given"} ${stable:+--stable-packages "$stable"};; *) die "--repo arch|gentoo|nix|testing|ferum|sangvine";; esac
 [ -n "$keydir" ] && [ -n "$src" ] && [ -n "$out" ] || die "--key-dir, --src and --out are required (see --help)"
 [ -x "$src/tools/publish-tools.sh" ] || die "$src is not a SunshineOS checkout"
 "$SUNSHINE_KEYRING_SRC/tests/run.sh" >/dev/null || die "the sunshine-keyring checkout is inconsistent"
