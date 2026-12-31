@@ -119,14 +119,21 @@ if [ "$THEME_ONLY" = 1 ]; then
   exec "$tool" "${args[@]}" apply
 fi
 Y=$'\e[38;5;220m'; G=$'\e[32m'; R=$'\e[31m'; D=$'\e[2m'; N=$'\e[0m'
+# no escape codes into pipes, with NO_COLOR or on a dumb terminal; ascii marks where the font lacks the others (Linux console, no UTF-8)
+{ [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != dumb ]; } || { Y=; G=; R=; D=; N=; }
+M_OK=✔ M_BAD=✘ M_DID=↺ M_WOULD=… M_NOTE=· M_SUN=☀
+_loc=${LC_ALL:-${LC_CTYPE:-${LANG:-}}}
+if [ -n "${SUNSHINE_ASCII:-}" ] || [ "${TERM:-}" = linux ] || [ "${TERM:-}" = dumb ] || { [ -n "$_loc" ] && ! [[ ${_loc,,} =~ utf-?8 ]]; }; then
+  M_OK=+ M_BAD=x M_DID='~' M_WOULD=... M_NOTE=- M_SUN='*'
+fi
 mkdir -p "$STATE" 2>/dev/null
 changed=0; problems=0
-ok()   { printf '  %s✔%s %s\n' "$G" "$N" "$*"; }
-did()  { changed=1; printf '  %s↺%s %s\n' "$Y" "$N" "$*"; }
-need() { problems=1; printf '  %s✘%s %s\n' "$R" "$N" "$*"; }
-act()  { [ "$DRY" = 1 ] && { printf '  %s…%s would: %s\n' "$D" "$N" "$*"; changed=1; return 1; }; return 0; }   # returns 1 in dry-run
+ok()   { printf '  %s%s%s %s\n' "$G" "$M_OK" "$N" "$*"; }
+did()  { changed=1; printf '  %s%s%s %s\n' "$Y" "$M_DID" "$N" "$*"; }
+need() { problems=1; printf '  %s%s%s %s\n' "$R" "$M_BAD" "$N" "$*"; }
+act()  { [ "$DRY" = 1 ] && { printf '  %s%s%s would: %s\n' "$D" "$M_WOULD" "$N" "$*"; changed=1; return 1; }; return 0; }   # returns 1 in dry-run
 PAC="pacman --noconfirm --disable-download-timeout"
-log() { printf '\n%s☀ %s%s\n' "$Y" "$*" "$N"; }
+log() { printf '\n%s%s %s%s\n' "$Y" "$M_SUN" "$*" "$N"; }
 
 # ---- the channel: the first address that answers and carries the pinned signing key (see the header)
 CHANNEL_PICKED=
@@ -224,7 +231,7 @@ enable_unit() {   # enable a unit that exists and remember it for --undo; say so
   local scope=$1 u=$2
   local shipped=0
   if [ -n "$scope" ]; then [ -e "/usr/lib/systemd/user/$u" ] && shipped=1; else systemctl cat "$u" >/dev/null 2>&1 && shipped=1; fi
-  if [ "$shipped" = 0 ]; then printf '  %s·%s %s is not shipped by the installed packages (this channel does not carry it yet)\n' "$D" "$N" "$u"; return 0; fi
+  if [ "$shipped" = 0 ]; then printf '  %s%s%s %s is not shipped by the installed packages (this channel does not carry it yet)\n' "$D" "$M_NOTE" "$N" "$u"; return 0; fi
   systemctl $scope is-enabled --quiet "$u" 2>/dev/null && { ok "$u enabled"; return 0; }
   act "enable $u" && { systemctl $scope enable "$u" >/dev/null 2>&1 && { did "$u enabled"; echo "$u" >> "$STATE/enabled-by-converge"; } || need "could not enable $u"; }
 }
@@ -236,18 +243,18 @@ framework() {
   if ! pacman -Qq sunshine-care >/dev/null 2>&1; then
     if [ "$DRY" = 0 ] && pacman -Sl sunshine 2>/dev/null | grep -q ' sunshine-care '; then
       act "install sunshine-care" && { $PAC -S --needed sunshine-care >$TMPD/sunshine-converge-care.log 2>&1 && did "sunshine-care installed" || need "sunshine-care: $(grep -m1 -iE 'error|conflict' $TMPD/sunshine-converge-care.log | cut -c1-120)"; }
-    else printf '  %s·%s sunshine-care is not in the channel %s yet\n' "$D" "$N" "$REPO_URL"; fi
+    else printf '  %s%s%s sunshine-care is not in the channel %s yet\n' "$D" "$M_NOTE" "$N" "$REPO_URL"; fi
   fi
   local tool=${SUNSHINE_SELFHEAL:-/usr/bin/sunshine-selfheal} care=${SUNSHINE_CARE:-/usr/bin/sunshine-care} rc
   if [ -x "$tool" ]; then
     "$tool" verify --quiet >/dev/null 2>&1; rc=$?
     case $rc in
       0) ok "sunshine-selfheal verify: the framework files are intact";;
-      3) printf '  %s·%s sunshine-selfheal: the installed packages carry no integrity manifest yet\n' "$D" "$N";;
+      3) printf '  %s%s%s sunshine-selfheal: the installed packages carry no integrity manifest yet\n' "$D" "$M_NOTE" "$N";;
       *) act "repair the framework files (sunshine-selfheal repair)" && { "$tool" repair --quiet >/dev/null 2>&1
            if "$tool" verify --quiet >/dev/null 2>&1; then did "framework files repaired"; else need "sunshine-selfheal verify still reports problems: run sunshine-selfheal repair"; fi; };;
     esac
-  else printf '  %s·%s sunshine-selfheal is not installed (not in the installed sunshine-base yet)\n' "$D" "$N"; fi
+  else printf '  %s%s%s sunshine-selfheal is not installed (not in the installed sunshine-base yet)\n' "$D" "$M_NOTE" "$N"; fi
   if [ -x "$care" ]; then
     if [ "$DRY" = 1 ]; then ok "sunshine-care present"
     elif "$care" check >$TMPD/sunshine-converge-care-check.log 2>&1; then ok "sunshine-care check: clean"
@@ -517,7 +524,7 @@ if [ "$CONVERT" = 1 ]; then
   if [ -z "$ROOT" ] && [ -x /usr/bin/sunshine-toolsync ] && [ "$DRY" = 0 ] && [ -d /run/systemd/system ]; then
     if /usr/bin/sunshine-toolsync verify >/dev/null 2>&1 || [ -f "$STATE/toolsync-done" ]; then ok "signed tools (tools channel) in place"
     elif /usr/bin/sunshine-toolsync update >$TMPD/sunshine-converge-tools.log 2>&1; then touch "$STATE/toolsync-done"; did "signed tools synced from the tools channel"
-    else printf '  %s·%s the tools channel could not be synced (%s); the packaged tools are used\n' "$D" "$N" "$(tail -n1 $TMPD/sunshine-converge-tools.log | cut -c1-80)"; fi
+    else printf '  %s%s%s the tools channel could not be synced (%s); the packaged tools are used\n' "$D" "$M_NOTE" "$N" "$(tail -n1 $TMPD/sunshine-converge-tools.log | cut -c1-80)"; fi
   fi
   log "6. Sunshine login theme (--convert)"
   theme=$(theme_tool)
